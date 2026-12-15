@@ -56,6 +56,8 @@ import dev.vidgrab.app.data.Kind
 import dev.vidgrab.app.data.Saver
 import dev.vidgrab.app.data.Status
 import dev.vidgrab.app.data.Task
+import dev.vidgrab.app.sonara.VideoActivity
+import dev.vidgrab.app.sonara.player.PlayerHub
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -104,7 +106,7 @@ fun DownloadsScreen(vm: AppVm) {
                 if (done.isNotEmpty()) {
                     item { SectionHeader("Downloaded", done.size, if (tab == 0) "Clear list" else null) }
                     items(done, key = { it.id }) { t ->
-                        DoneRow(t, onOpen = { play(ctx, t, vm) }, onOpenWith = { open(ctx, t, vm) }, onShare = { share(ctx, t) }, onDelete = { confirmDelete = t })
+                        DoneRow(t, onOpen = { play(ctx, t, vm, done) }, onOpenWith = { open(ctx, t, vm) }, onShare = { share(ctx, t) }, onDelete = { confirmDelete = t })
                     }
                 }
             }
@@ -143,10 +145,27 @@ private fun SectionHeader(title: String, count: Int, action: String?) {
     }
 }
 
-private fun play(ctx: Context, t: Task, vm: AppVm) {
+private fun play(ctx: Context, t: Task, vm: AppVm, shown: List<Task>) {
     val uri = t.outUri ?: return
     if (!Saver.exists(ctx, uri)) { vm.message = "That file is gone"; return }
-    vm.playing = t
+    if (t.choice.kind == Kind.Audio) {
+        // Every finished song in the list joins the queue, starting from the one tapped.
+        val songs = shown.filter { it.choice.kind == Kind.Audio && it.outUri != null }
+        val items = songs.map { a ->
+            androidx.media3.common.MediaItem.Builder()
+                .setMediaId((a.id.hashCode().toLong() and 0x7fffffffL).toString())
+                .setUri(Uri.parse(a.outUri))
+                .setMediaMetadata(
+                    androidx.media3.common.MediaMetadata.Builder().setTitle(a.title)
+                        .setArtworkUri(a.thumbnail?.let { Uri.parse(it) }).build(),
+                ).build()
+        }
+        PlayerHub.init(ctx.applicationContext)
+        PlayerHub.playAudio(items, songs.indexOfFirst { it.id == t.id }.coerceAtLeast(0))
+        vm.audioOpen = true
+    } else {
+        VideoActivity.startFile(ctx, Uri.parse(uri), t.title)
+    }
 }
 
 private fun open(ctx: Context, t: Task, vm: AppVm) {

@@ -1,4 +1,4 @@
-package dev.vidgrab.app.ui
+package dev.vidgrab.app.sonara.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures

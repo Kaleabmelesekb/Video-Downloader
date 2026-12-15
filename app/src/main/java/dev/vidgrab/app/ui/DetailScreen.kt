@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -56,19 +57,22 @@ fun DetailScreen(vm: AppVm) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             val spec = st?.spec
             val yt = dev.vidgrab.app.engine.Parse.youtubeId(e.url)
-            // The real stream first; YouTube's own player if that cannot be played (it is blocked for some videos).
-            var embed by remember(e.url) { mutableStateOf(false) }
-            if (yt != null && (embed || st?.error != null)) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            if (yt != null && st?.error != null) {
+                // The video itself could not be read for a preview: YouTube's own player, which some videos block.
                 YoutubeEmbed(yt, Modifier.fillMaxSize())
-            } else if (spec != null) {
-                val play = remember(spec, e.url) { PlaySpec(spec.url, spec.audioUrl, spec.headers, e.title) }
-                MediaSurface(play, Modifier.fillMaxSize(), onFail = if (yt != null) ({ embed = true }) else null)
             } else {
                 if (e.thumbnail != null) AsyncImage(e.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-                    if (st == null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable(enabled = spec != null) {
+                        spec?.let { dev.vidgrab.app.sonara.VideoActivity.startStream(ctx, it.url, it.audioUrl, e.title, it.headers) }
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (spec != null) Icon(Icons.Rounded.PlayArrow, "Play preview", Modifier.size(64.dp), tint = Color.White)
+                    else if (st == null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
-                        Text("Loading preview…", color = Color.White, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                        Text("Getting the preview ready…", color = Color.White, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                     } else Text(st.error ?: "No preview", color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
                 }
             }

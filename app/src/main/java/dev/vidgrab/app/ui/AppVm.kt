@@ -231,8 +231,8 @@ class AppVm : ViewModel() {
     /** What to play for each opened video; absent while still being found. */
     val streams = mutableStateMapOf<String, StreamState>()
     val related = mutableStateMapOf<String, FeedState>()
-    /** A finished download that is being played in the app. */
-    var playing by mutableStateOf<Task?>(null)
+    /** True while the full audio player is showing. */
+    var audioOpen by mutableStateOf(false)
 
     fun openDetail(e: Entry) {
         History.record("open", title = e.title, uploader = e.uploader)

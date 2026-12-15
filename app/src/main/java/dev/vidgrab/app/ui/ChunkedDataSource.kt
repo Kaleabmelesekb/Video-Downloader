@@ -8,6 +8,11 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 
+/** The headers (mostly the client's User-Agent) the site wants for the stream now being previewed. */
+object StreamHeaders {
+    @Volatile var headers: Map<String, String> = emptyMap()
+}
+
 /**
  * YouTube's servers refuse one long request for a whole file (the HTTP error 403), and want it in pieces, which is what
  * the download engine does too. This reads a googlevideo address a few megabytes at a time; anything else passes straight through.
@@ -41,7 +46,7 @@ class ChunkedDataSource(private val inner: DataSource, private val chunkSize: Lo
     private fun openChunk() {
         asked = if (stop != unset) minOf(chunkSize, stop - pos) else chunkSize
         got = 0
-        inner.open(spec.buildUpon().setPosition(pos).setLength(asked).build())
+        inner.open(spec.buildUpon().setPosition(pos).setLength(asked).setHttpRequestHeaders(spec.httpRequestHeaders + StreamHeaders.headers).build())
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -67,5 +72,23 @@ class ChunkedDataSource(private val inner: DataSource, private val chunkSize: Lo
 
     override fun close() {
         inner.close()
+    }
+}
+
+/** The player's usual way of building sources, plus one made of a picture and a sound given as "vgmerge://stream?v=...&a=...". */
+@OptIn(UnstableApi::class)
+class MergeAwareFactory(dataSource: DataSource.Factory, extractors: androidx.media3.extractor.ExtractorsFactory) :
+    androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSource, extractors) {
+    override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
+        val u = mediaItem.localConfiguration?.uri
+        if (u != null && u.scheme == "vgmerge") {
+            val v = u.getQueryParameter("v").orEmpty()
+            val a = u.getQueryParameter("a").orEmpty()
+            return androidx.media3.exoplayer.source.MergingMediaSource(
+                super.createMediaSource(mediaItem.buildUpon().setUri(v).build()),
+                super.createMediaSource(androidx.media3.common.MediaItem.fromUri(a)),
+            )
+        }
+        return super.createMediaSource(mediaItem)
     }
 }

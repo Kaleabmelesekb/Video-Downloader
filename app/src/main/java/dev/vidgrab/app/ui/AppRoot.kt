@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,9 +69,9 @@ fun AppRoot(vm: AppVm, web: WebView) {
             vm.message = null
         }
     }
-    BackHandler(enabled = vm.tab != 0 || vm.analyze !is AnalyzeState.Idle || vm.playing != null || vm.detail != null) {
+    BackHandler(enabled = vm.tab != 0 || vm.analyze !is AnalyzeState.Idle || vm.audioOpen || vm.detail != null) {
         when {
-            vm.playing != null -> vm.playing = null
+            vm.audioOpen -> vm.audioOpen = false
             vm.analyze !is AnalyzeState.Idle -> vm.dismissAnalyze()
             vm.tab == 0 && vm.detail != null -> vm.closeDetail()
             vm.tab == 1 && web.canGoBack() -> web.goBack()
@@ -82,6 +83,8 @@ fun AppRoot(vm: AppVm, web: WebView) {
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
+            Column {
+            if (!vm.audioOpen) MiniPlayer(onOpen = { vm.audioOpen = true })
             if (!wide) NavigationBar {
                 tabs.forEachIndexed { i, t ->
                     NavigationBarItem(
@@ -90,6 +93,7 @@ fun AppRoot(vm: AppVm, web: WebView) {
                         label = { Text(t.label) },
                     )
                 }
+            }
             }
         },
     ) { pad ->
@@ -113,7 +117,7 @@ fun AppRoot(vm: AppVm, web: WebView) {
             }
         }
     }
-    vm.playing?.let { FilePlayer(it) { vm.playing = null } }
+    if (vm.audioOpen) AudioPlayerScreen(onClose = { vm.audioOpen = false })
     }
     AnalyzeSheet(vm)
 }
