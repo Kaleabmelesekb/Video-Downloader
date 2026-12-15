@@ -60,7 +60,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -96,11 +98,11 @@ private fun clock(ms: Long): String {
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun MediaSurface(spec: PlaySpec, modifier: Modifier = Modifier, onClose: (() -> Unit)? = null) {
+fun MediaSurface(spec: PlaySpec, modifier: Modifier = Modifier, onClose: (() -> Unit)? = null, onFail: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val player = remember(spec) {
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(spec.headers)
-        val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http))
+        val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, DataSource.Factory { ChunkedDataSource(http.createDataSource()) }))
         ExoPlayer.Builder(ctx).setMediaSourceFactory(factory).build().also { p ->
             if (spec.audioUrl != null) {
                 p.setMediaSource(
@@ -136,7 +138,11 @@ fun MediaSurface(spec: PlaySpec, modifier: Modifier = Modifier, onClose: (() -> 
             override fun onVideoSizeChanged(v: VideoSize) {
                 if (v.width > 0 && v.height > 0) aspect = v.width * v.pixelWidthHeightRatio / v.height
             }
-            override fun onPlayerError(e: PlaybackException) { error = "Can't play this (${e.errorCodeName})" }
+            override fun onPlayerError(e: PlaybackException) {
+                val code = (e.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                error = "Can't play this (${code ?: e.errorCodeName})"
+                onFail?.invoke()
+            }
         }
         player.addListener(l)
         onDispose { player.removeListener(l); player.release() }

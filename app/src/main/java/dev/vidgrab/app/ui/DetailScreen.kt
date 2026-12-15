@@ -29,7 +29,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,11 +56,13 @@ fun DetailScreen(vm: AppVm) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             val spec = st?.spec
             val yt = dev.vidgrab.app.engine.Parse.youtubeId(e.url)
-            if (yt != null) {
+            // The real stream first; YouTube's own player if that cannot be played (it is blocked for some videos).
+            var embed by remember(e.url) { mutableStateOf(false) }
+            if (yt != null && (embed || st?.error != null)) {
                 YoutubeEmbed(yt, Modifier.fillMaxSize())
             } else if (spec != null) {
                 val play = remember(spec, e.url) { PlaySpec(spec.url, spec.audioUrl, spec.headers, e.title) }
-                MediaSurface(play, Modifier.fillMaxSize())
+                MediaSurface(play, Modifier.fillMaxSize(), onFail = if (yt != null) ({ embed = true }) else null)
             } else {
                 if (e.thumbnail != null) AsyncImage(e.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
