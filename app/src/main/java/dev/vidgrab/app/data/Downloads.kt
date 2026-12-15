@@ -85,7 +85,7 @@ object Downloads {
 
     fun pause(id: String) {
         stopping[id] = Status.Paused
-        if (jobs.containsKey(id)) Engine.cancel(id) else change(id) { it.copy(status = Status.Paused, speed = "", etaSec = -1) }
+        if (jobs.containsKey(id)) { Engine.cancel(id); jobs[id]?.cancel() } else change(id) { it.copy(status = Status.Paused, speed = "", etaSec = -1) }
     }
 
     fun resume(id: String) {
@@ -95,7 +95,7 @@ object Downloads {
 
     fun cancel(id: String) {
         stopping[id] = Status.Canceled
-        if (jobs.containsKey(id)) Engine.cancel(id) else {
+        if (jobs.containsKey(id)) { Engine.cancel(id); jobs[id]?.cancel() } else {
             change(id) { it.copy(status = Status.Canceled, speed = "", etaSec = -1) }
             dirFor(id).deleteRecursively()
         }
@@ -160,7 +160,7 @@ object Downloads {
     }
 
     private fun start(task: Task) {
-        change(task.id) { it.copy(status = Status.Running, phase = "Starting", error = null) }
+        change(task.id) { it.copy(status = Status.Running, phase = "Getting ready", error = null) }
         var lastUi = 0L
         jobs[task.id] = scope.launch {
             try {

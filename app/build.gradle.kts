@@ -14,8 +14,16 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
-        // The yt-dlp engine ships native code for these phones.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+    }
+
+    // One APK per kind of phone: the engine's native code is most of the size, and each phone needs only its own.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
+        }
     }
 
     // A fixed debug key kept in the repo, so each new build installs over the last one instead of needing an uninstall.
@@ -34,7 +42,9 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -42,6 +52,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    androidResources {
+        localeFilters += listOf("en")
     }
     kotlinOptions {
         jvmTarget = "17"
@@ -84,6 +97,11 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:aria2c:0.18.1")
+
+    // Playing what was downloaded, and previewing a video before it is downloaded.
+    implementation("androidx.media3:media3-exoplayer:1.7.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.7.1")
+    implementation("androidx.media3:media3-common:1.7.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

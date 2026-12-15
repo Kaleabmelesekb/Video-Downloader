@@ -59,4 +59,41 @@ object Reco {
         }
         return out
     }
+
+    /** Searches that find videos like [seed]: its channel, its main words, and the start of its title. */
+    fun relatedQueries(seed: Entry, events: List<Event>): List<String> {
+        val out = LinkedHashMap<String, String>()
+        val words = keywords(seed.title)
+        if (words.size >= 2) words.take(4).joinToString(" ").let { out[it.lowercase()] = it }
+        if (seed.uploader.isNotBlank()) out.putIfAbsent(seed.uploader.lowercase(), seed.uploader)
+        val clean = seed.title.replace(Regex("""[(\[].*?[)\]]"""), " ").replace(Regex("""\s+"""), " ").trim().split(" ").take(5).joinToString(" ")
+        if (clean.isNotBlank()) out.putIfAbsent(clean.lowercase(), clean)
+        queries(events, 1).firstOrNull()?.let { out.putIfAbsent(it.lowercase(), it) }
+        return out.values.take(4)
+    }
+
+    /**
+     * Orders suggestions best first: the same topic as [seed] counts most, then the same channel, then what the person
+     * has liked before, with popularity as a small tie-breaker. The mixed-in order is kept among equals.
+     */
+    fun rank(items: List<Entry>, seed: Entry?, events: List<Event>): List<Entry> {
+        val seedWords = seed?.let { keywords(it.title).toSet() }.orEmpty()
+        val liked = HashMap<String, Double>()
+        for ((e, w) in scored(events)) {
+            if (e.kind == "search") keywords(e.query).forEach { liked.merge(it, w, Double::plus) }
+            else keywords(e.title).forEach { liked.merge(it, w, Double::plus) }
+            if (e.uploader.isNotBlank()) liked.merge(e.uploader.lowercase(), w, Double::plus)
+        }
+        val top = liked.values.maxOrNull() ?: 1.0
+        fun score(e: Entry): Double {
+            val w = keywords(e.title)
+            var s = 3.0 * minOf(4, w.count { it in seedWords })
+            if (seed != null && seed.uploader.isNotBlank() && e.uploader.equals(seed.uploader, true)) s += 2.0
+            s += 2.0 * minOf(3.0, w.sumOf { (liked[it] ?: 0.0) / top })
+            if (e.uploader.isNotBlank()) s += (liked[e.uploader.lowercase()] ?: 0.0) / top
+            s += 0.15 * Math.log(1.0 + e.views)
+            return s
+        }
+        return items.withIndex().sortedWith(compareByDescending<IndexedValue<Entry>> { score(it.value) }.thenBy { it.index }).map { it.value }
+    }
 }

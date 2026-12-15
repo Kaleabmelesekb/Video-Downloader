@@ -12,6 +12,7 @@ import dev.vidgrab.app.data.MediaInfo
 import dev.vidgrab.app.data.Prefs
 import java.io.File
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ object Engine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cache = HashMap<String, Pair<Long, MediaInfo>>()
     private val inflight = HashMap<String, Deferred<MediaInfo>>()
+    private val rawCache = HashMap<String, Pair<Long, String>>()
 
     fun init(app: Application) {
         // Unpacking the engine takes a few seconds the first time, so it is done off the main thread.
@@ -107,27 +109,55 @@ object Engine {
         cache[url]?.takeIf { System.currentTimeMillis() - it.first < 30 * 60_000L }?.second
     }
 
+    /** The engine's full answer for [url] if it was read in the last 20 minutes (the picture and sound addresses expire). */
+    fun rawJson(url: String): String? = synchronized(this) {
+        rawCache[url]?.takeIf { System.currentTimeMillis() - it.first < 20 * 60_000L }?.second
+    }
+
+    private fun isYoutube(url: String) = url.contains("youtube.com") || url.contains("youtu.be")
+
     private suspend fun read(url: String): MediaInfo {
         awaitReady()
+        // YouTube's "android_vr" way in needs no puzzle solving, so it answers much faster; if it is refused, the normal way.
+        return if (isYoutube(url)) {
+            try { extract(url, fast = true) } catch (e: CancellationException) { throw e } catch (_: Throwable) { extract(url, fast = false) }
+        } else extract(url, fast = false)
+    }
+
+    private suspend fun extract(url: String, fast: Boolean): MediaInfo {
         val req = YoutubeDLRequest(url)
         req.addOption("-J")
         req.addOption("--flat-playlist")
         req.addOption("--no-warnings")
         req.addOption("--socket-timeout", "15")
-        req.addOption("--extractor-args", "youtube:skip=translated_subs")
+        if (isYoutube(url)) req.addOption("--extractor-args", if (fast) "youtube:player_client=android_vr;skip=translated_subs" else "youtube:skip=translated_subs")
         if (Parse.needsNoPlaylist(url)) req.addOption("--no-playlist")
         try {
             val resp = withTimeout(90_000) { YoutubeDL.getInstance().execute(req) }
-            return Parse.info(resp.out, url)
+            val info = Parse.info(resp.out, url)
+            if (!info.isPlaylist) synchronized(this) { rawCache[url] = System.currentTimeMillis() to resp.out }
+            return info
         } catch (t: kotlinx.coroutines.TimeoutCancellationException) {
             throw IllegalStateException("The site took too long to answer.")
+        } catch (t: CancellationException) {
+            throw t
         } catch (t: Throwable) {
             throw IllegalStateException(Parse.friendlyError(t.message))
         }
     }
 
-    /** Searches YouTube from inside the app: [count] results with picture, length, channel and views. */
-    suspend fun search(query: String, count: Int): List<Entry> = withContext(Dispatchers.IO) {
+    /**
+     * Searches YouTube: asked directly first (fast), and through the engine if that does not work. [params] is a filter
+     * code for the direct way, such as most viewed this week.
+     */
+    suspend fun search(query: String, count: Int, params: String? = null): List<Entry> = withContext(Dispatchers.IO) {
+        try {
+            val direct = Innertube.search(query, params).ifEmpty { if (params != null) Innertube.search(query, null) else emptyList() }
+            if (direct.isNotEmpty()) return@withContext direct.take(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
         awaitReady()
         val req = YoutubeDLRequest("ytsearch$count:$query")
         req.addOption("-J")
@@ -139,6 +169,8 @@ object Engine {
             Parse.info(resp.out, query).entries
         } catch (t: kotlinx.coroutines.TimeoutCancellationException) {
             throw IllegalStateException("The search took too long.")
+        } catch (t: CancellationException) {
+            throw t
         } catch (t: Throwable) {
             throw IllegalStateException(Parse.friendlyError(t.message))
         }
@@ -154,11 +186,31 @@ object Engine {
     ): File = withContext(Dispatchers.IO) {
         awaitReady()
         dir.mkdirs()
-        val req = YoutubeDLRequest(url)
-        for ((opt, arg) in Parse.options(choice, File(dir, "%(title)s.%(ext)s").absolutePath, embedSubs, fast = fast && aria)) {
-            if (arg == null) req.addOption(opt) else req.addOption(opt, arg)
+        // Start from what was already read for this link (usually while the person was choosing), so nothing waits on the site again.
+        var raw: String? = null
+        if (!Parse.looksLikePlaylist(url)) {
+            raw = rawJson(url) ?: try { analyze(url); rawJson(url) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         }
-        YoutubeDL.getInstance().execute(req, processId) { p, eta, line -> onLine(p, eta, line) }
+        fun run(infoFile: String?) {
+            val req = YoutubeDLRequest(url)
+            for ((opt, arg) in Parse.options(choice, File(dir, "%(title)s.%(ext)s").absolutePath, embedSubs, fast = fast && aria, infoFile = infoFile)) {
+                if (arg == null) req.addOption(opt) else req.addOption(opt, arg)
+            }
+            YoutubeDL.getInstance().execute(req, processId) { p, eta, line -> onLine(p, eta, line) }
+        }
+        if (raw != null) {
+            val f = File(dir, "info.json")
+            f.writeText(raw)
+            try {
+                run(f.absolutePath)
+            } catch (t: Throwable) {
+                val m = t.message.orEmpty()
+                // The saved answer can go stale (the addresses in it expire): then read the site again.
+                if (t is CancellationException || !(m.contains("403") || m.contains("410") || m.contains("expire", true) || m.contains("load-info", true))) throw t
+                f.delete()
+                run(null)
+            }
+        } else run(null)
         val media = setOf("mp4", "mkv", "webm", "mov", "m4v", "flv", "3gp", "ts", "mp3", "m4a", "opus", "ogg", "aac", "flac", "wav", "weba")
         dir.listFiles { f -> f.isFile && f.extension.lowercase() in media }?.maxByOrNull { it.length() }
             ?: throw IllegalStateException("The download finished but no file was made.")

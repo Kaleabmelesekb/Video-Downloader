@@ -2,6 +2,7 @@ package dev.vidgrab.app.ui
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,6 +12,9 @@ import dev.vidgrab.app.data.Category
 import dev.vidgrab.app.data.Choice
 import dev.vidgrab.app.data.Downloads
 import dev.vidgrab.app.data.Entry
+import dev.vidgrab.app.data.Kind
+import dev.vidgrab.app.data.Prefs
+import dev.vidgrab.app.data.Task
 import dev.vidgrab.app.data.Feed
 import dev.vidgrab.app.data.History
 import dev.vidgrab.app.data.MediaInfo
@@ -155,7 +159,7 @@ class AppVm : ViewModel() {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             searchState = try {
-                FeedState(items = Engine.search(query, 24))
+                FeedState(items = Engine.search(query, 24).distinctBy { it.url })
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -187,13 +191,19 @@ class AppVm : ViewModel() {
         feeds[key] = (feeds[key] ?: FeedState()).copy(loading = true, error = null)
         viewModelScope.launch {
             try {
-                val queries = if (key == "foryou") {
-                    Reco.queries(History.events()).ifEmpty { Feed.trending.queries }
-                } else categoryFor(key)?.queries.orEmpty()
-                val per = if (key == "foryou") 8 else 12
-                val lists = queries.map { q -> async { try { Engine.search(q, per) } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() } } }.awaitAll()
+                val events = History.events()
+                val cat = categoryFor(key)
+                val personal = key == "foryou" && Reco.queries(events).isNotEmpty()
+                val queries = when {
+                    key == "foryou" -> Reco.queries(events).ifEmpty { Feed.trending.queries }
+                    else -> cat?.queries.orEmpty()
+                }
+                val params = if (key == "foryou") (if (personal) null else Feed.trending.params) else cat?.params
+                val per = if (key == "foryou") 10 else 14
+                val lists = queries.map { q -> async { try { Engine.search(q, per, params) } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() } } }.awaitAll()
                 val have = Downloads.tasks.value.filter { it.status == Status.Done }.map { it.url }.toSet()
-                val items = Reco.mix(lists, exclude = if (key == "foryou") have else emptySet())
+                val mixed = Reco.mix(lists, exclude = if (key == "foryou") have else emptySet())
+                val items = if (personal) Reco.rank(mixed, null, events) else mixed
                 if (items.isNotEmpty()) {
                     Feed.store(key, items)
                     feeds[key] = FeedState(items = items)
@@ -207,4 +217,60 @@ class AppVm : ViewModel() {
             }
         }
     }
+
+    // ---- Watching a video before downloading it, and what to watch next -------------------------------------------
+
+    /** The videos opened one after another; the last is on screen. Going back pops it. */
+    val detailStack = mutableStateListOf<Entry>()
+    val detail: Entry? get() = detailStack.lastOrNull()
+    /** What to play for each opened video; absent while still being found. */
+    val streams = mutableStateMapOf<String, StreamState>()
+    val related = mutableStateMapOf<String, FeedState>()
+    /** A finished download that is being played in the app. */
+    var playing by mutableStateOf<Task?>(null)
+
+    fun openDetail(e: Entry) {
+        History.record("open", title = e.title, uploader = e.uploader)
+        detailStack.add(e)
+        // The link is read once, and both the preview and the download use that reading.
+        viewModelScope.launch {
+            try {
+                val info = Engine.analyze(e.url)
+                val raw = Engine.rawJson(e.url)
+                val spec = raw?.let { Parse.pickStream(it) }
+                streams[e.url] = if (spec != null) StreamState(spec = spec) else StreamState(error = "A preview isn't available for this one.")
+                Downloads.updateMeta(e.url, Links.host(e.url), info.title, info.thumbnail)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                streams[e.url] = StreamState(error = t.message ?: "A preview isn't available for this one.")
+            }
+        }
+        if (related[e.url] == null) {
+            related[e.url] = FeedState(loading = true)
+            viewModelScope.launch {
+                val events = History.events()
+                val lists = Reco.relatedQueries(e, events).map { q ->
+                    async { try { Engine.search(q, 14) } catch (c: CancellationException) { throw c } catch (_: Throwable) { emptyList() } }
+                }.awaitAll()
+                val items = Reco.rank(Reco.mix(lists, exclude = setOf(e.url)), e, events).take(30)
+                related[e.url] = if (items.isEmpty()) FeedState(error = "No suggestions right now.") else FeedState(items = items)
+            }
+        }
+    }
+
+    fun closeDetail() {
+        if (detailStack.isNotEmpty()) detailStack.removeAt(detailStack.lastIndex)
+    }
+
+    /** Downloads straight from a card, without opening it: the usual quality, no questions. */
+    fun quickDownload(e: Entry, audio: Boolean = false) {
+        val choice = if (audio) Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 192) else Choice(Kind.Video, height = Prefs.defaultHeight.v)
+        Downloads.enqueue(e.url, e.title, e.thumbnail, "YouTube", choice)
+        History.record("download", title = e.title, uploader = e.uploader)
+        message = "Downloading · ${choice.label}"
+    }
 }
+
+/** What to play for one video, or why it cannot be played. */
+data class StreamState(val spec: Parse.StreamSpec? = null, val error: String? = null)

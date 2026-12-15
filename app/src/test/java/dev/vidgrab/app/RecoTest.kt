@@ -47,4 +47,31 @@ class RecoTest {
         val out = Reco.mix(listOf(a, b), exclude = setOf("a2")).map { it.url }
         assertEquals(listOf("a1", "b1", "x", "b3"), out)
     }
+
+    @Test
+    fun relatedQueriesUseTitleWordsAndChannel() {
+        val seed = Entry("Injera recipe at home (4K)", "u", null, 0, uploader = "Cook Channel")
+        val q = Reco.relatedQueries(seed, emptyList())
+        assertTrue(q.any { it.contains("injera") })
+        assertTrue(q.contains("Cook Channel"))
+        assertTrue(q.size <= 4)
+    }
+
+    @Test
+    fun rankPutsSameTopicAndChannelFirst() {
+        val seed = Entry("Injera recipe", "s", null, 0, uploader = "Cook")
+        val other = Entry("Football goals", "o", null, 0, uploader = "Sport", views = 5_000_000)
+        val same = Entry("Easy injera at home", "a", null, 0, uploader = "Other", views = 10)
+        val chan = Entry("Something else", "c", null, 0, uploader = "Cook", views = 10)
+        val r = Reco.rank(listOf(other, chan, same), seed, emptyList()).map { it.url }
+        assertEquals(listOf("a", "c", "o"), r)
+    }
+
+    @Test
+    fun rankFavoursWhatThePersonLikes() {
+        val events = listOf(ev("download", "Jazz piano night", "Smooth"), ev("search", q = "jazz piano"))
+        val jazz = Entry("Late jazz piano", "j", null, 0)
+        val other = Entry("Random vlog", "r", null, 0)
+        assertEquals("j", Reco.rank(listOf(other, jazz), null, events).first().url)
+    }
 }

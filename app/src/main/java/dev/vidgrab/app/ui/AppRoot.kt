@@ -6,6 +6,7 @@ import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,14 +68,17 @@ fun AppRoot(vm: AppVm, web: WebView) {
             vm.message = null
         }
     }
-    BackHandler(enabled = vm.tab != 0 || vm.analyze !is AnalyzeState.Idle) {
+    BackHandler(enabled = vm.tab != 0 || vm.analyze !is AnalyzeState.Idle || vm.playing != null || vm.detail != null) {
         when {
+            vm.playing != null -> vm.playing = null
             vm.analyze !is AnalyzeState.Idle -> vm.dismissAnalyze()
+            vm.tab == 0 && vm.detail != null -> vm.closeDetail()
             vm.tab == 1 && web.canGoBack() -> web.goBack()
             else -> vm.tab = 0
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
@@ -101,13 +105,15 @@ fun AppRoot(vm: AppVm, web: WebView) {
             }
             Row(Modifier.weight(1f).fillMaxSize()) {
                 when (vm.tab) {
-                    0 -> HomeScreen(vm)
+                    0 -> if (vm.detail != null) DetailScreen(vm) else HomeScreen(vm)
                     1 -> BrowserScreen(vm, web)
                     2 -> DownloadsScreen(vm)
                     else -> SettingsScreen(vm)
                 }
             }
         }
+    }
+    vm.playing?.let { FilePlayer(it) { vm.playing = null } }
     }
     AnalyzeSheet(vm)
 }

@@ -4,6 +4,7 @@ import dev.vidgrab.app.data.Choice
 import dev.vidgrab.app.data.Entry
 import dev.vidgrab.app.data.Kind
 import dev.vidgrab.app.data.MediaInfo
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Everything about reading the engine's answers and building its commands that needs no Android, so it can be tested. */
@@ -102,9 +103,11 @@ object Parse {
 
     /** The options for downloading one item, as (option, argument) pairs; an argument of null means a plain switch. */
     fun options(
-        c: Choice, outTemplate: String, embedSubs: Boolean, singleItem: Boolean = true, fast: Boolean = false,
+        c: Choice, outTemplate: String, embedSubs: Boolean, singleItem: Boolean = true, fast: Boolean = false, infoFile: String? = null,
     ): List<Pair<String, String?>> {
         val o = ArrayList<Pair<String, String?>>()
+        // The link was already read, so start from that answer instead of reading the site again.
+        if (infoFile != null) o.add("--load-info-json" to infoFile)
         if (fast) {
             // aria2 opens several connections to the same file, which is what makes a throttled site fast.
             o.add("--downloader" to "libaria2c.so")
@@ -142,6 +145,111 @@ object Parse {
             }
         }
         return o
+    }
+
+    // ---- YouTube search answers ------------------------------------------------------------------------------
+
+    /** "1.2M views", "12,345 views", "No views" -> a number. */
+    fun parseViews(text: String): Long {
+        val m = Regex("""([\d.,]+)\s*([KMBkmb]?)""").find(text) ?: return 0
+        val n = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: return 0
+        val mul = when (m.groupValues[2].uppercase()) { "K" -> 1e3; "M" -> 1e6; "B" -> 1e9; else -> 1.0 }
+        return (n * mul).toLong()
+    }
+
+    /** "1:02:03" or "4:05" -> seconds. */
+    fun parseDuration(text: String): Int {
+        val parts = text.trim().split(":").mapNotNull { it.toIntOrNull() }
+        if (parts.isEmpty() || parts.size > 3) return 0
+        return parts.fold(0) { acc, p -> acc * 60 + p }
+    }
+
+    private fun text(o: JSONObject?): String {
+        if (o == null) return ""
+        o.optString("simpleText").takeIf { it.isNotEmpty() }?.let { return it }
+        val runs = o.optJSONArray("runs") ?: return ""
+        return (0 until runs.length()).joinToString("") { runs.optJSONObject(it)?.optString("text").orEmpty() }
+    }
+
+    /** Reads the videos out of what YouTube's search answers with, wherever in the answer they sit. */
+    fun searchResults(json: String): List<Entry> {
+        val out = ArrayList<Entry>()
+        val seen = HashSet<String>()
+        fun walk(n: Any?) {
+            when (n) {
+                is JSONObject -> {
+                    val v = n.optJSONObject("videoRenderer")
+                    if (v != null) {
+                        val id = v.optString("videoId")
+                        if (id.length == 11 && seen.add(id)) {
+                            val views = text(v.optJSONObject("viewCountText")).ifEmpty { text(v.optJSONObject("shortViewCountText")) }
+                            out.add(
+                                Entry(
+                                    text(v.optJSONObject("title")).ifEmpty { id }, "https://www.youtube.com/watch?v=$id",
+                                    "https://i.ytimg.com/vi/$id/mqdefault.jpg", parseDuration(text(v.optJSONObject("lengthText"))),
+                                    uploader = text(v.optJSONObject("ownerText")), views = parseViews(views),
+                                ),
+                            )
+                        }
+                    }
+                    val it = n.keys()
+                    while (it.hasNext()) {
+                        val k = it.next()
+                        if (k != "videoRenderer") walk(n.opt(k))
+                    }
+                }
+                is JSONArray -> for (i in 0 until n.length()) walk(n.opt(i))
+            }
+        }
+        walk(JSONObject(json))
+        return out
+    }
+
+    // ---- Picking something to play before it is downloaded -----------------------------------------------------
+
+    /** What to play: one address, or a picture and a sound to play together, and the headers the site wants. */
+    class StreamSpec(val url: String, val audioUrl: String?, val headers: Map<String, String>)
+
+    private class Fmt(val url: String, val h: Int, val v: String, val a: String, val proto: String, val ext: String, val abr: Double, val headers: Map<String, String>)
+
+    private fun headersOf(o: JSONObject?): Map<String, String> {
+        val h = o?.optJSONObject("http_headers") ?: return emptyMap()
+        val m = HashMap<String, String>()
+        val it = h.keys()
+        while (it.hasNext()) { val k = it.next(); m[k] = h.optString(k) }
+        return m
+    }
+
+    /** The best way to preview a link: a ready-made file up to [maxHeight], else a picture and a sound together. */
+    fun pickStream(json: String, maxHeight: Int = 720): StreamSpec? {
+        val o = JSONObject(json)
+        val fs = o.optJSONArray("formats")
+        val all = ArrayList<Fmt>()
+        if (fs != null) for (i in 0 until fs.length()) {
+            val f = fs.optJSONObject(i) ?: continue
+            val url = str(f, "url")
+            if (url.isEmpty()) continue
+            all.add(
+                Fmt(
+                    url, if (f.isNull("height")) 0 else f.optInt("height", 0), str(f, "vcodec").ifEmpty { "none" }, str(f, "acodec").ifEmpty { "none" },
+                    str(f, "protocol"), str(f, "ext"), if (f.isNull("abr")) 0.0 else f.optDouble("abr", 0.0), headersOf(f).ifEmpty { headersOf(o) },
+                ),
+            )
+        }
+        val http = all.filter { it.proto.startsWith("http") && !it.proto.contains("m3u8") && !it.proto.contains("dash") }
+        val ok = { f: Fmt -> f.h <= maxHeight }
+        http.filter { it.v != "none" && it.a != "none" && ok(it) }
+            .maxWithOrNull(compareBy<Fmt> { it.h }.thenBy { if (it.ext == "mp4") 1 else 0 })
+            ?.let { return StreamSpec(it.url, null, it.headers) }
+        val video = http.filter { it.v != "none" && it.a == "none" && it.h > 0 && ok(it) }
+            .maxWithOrNull(compareBy<Fmt> { it.h }.thenBy { if (it.ext == "mp4") 1 else 0 })
+        val audio = http.filter { it.v == "none" && it.a != "none" }
+            .maxWithOrNull(compareBy<Fmt> { if (it.ext == "m4a") 1 else 0 }.thenBy { it.abr })
+        if (video != null && audio != null) return StreamSpec(video.url, audio.url, video.headers)
+        all.filter { it.proto.contains("m3u8") && it.v != "none" && it.a != "none" && ok(it) }.maxByOrNull { it.h }
+            ?.let { return StreamSpec(it.url, null, it.headers) }
+        val top = str(o, "url")
+        return if (top.startsWith("http")) StreamSpec(top, null, headersOf(o)) else null
     }
 
     class Progress(val total: String, val speed: String, val percent: Float = -1f, val etaSec: Long = -1)

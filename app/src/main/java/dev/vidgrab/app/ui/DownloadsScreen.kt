@@ -104,7 +104,7 @@ fun DownloadsScreen(vm: AppVm) {
                 if (done.isNotEmpty()) {
                     item { SectionHeader("Downloaded", done.size, if (tab == 0) "Clear list" else null) }
                     items(done, key = { it.id }) { t ->
-                        DoneRow(t, onOpen = { open(ctx, t, vm) }, onShare = { share(ctx, t) }, onDelete = { confirmDelete = t })
+                        DoneRow(t, onOpen = { play(ctx, t, vm) }, onOpenWith = { open(ctx, t, vm) }, onShare = { share(ctx, t) }, onDelete = { confirmDelete = t })
                     }
                 }
             }
@@ -141,6 +141,12 @@ private fun SectionHeader(title: String, count: Int, action: String?) {
         Spacer(Modifier.weight(1f))
         if (action != null) TextButton(onClick = { Downloads.clearFinished() }) { Text(action) }
     }
+}
+
+private fun play(ctx: Context, t: Task, vm: AppVm) {
+    val uri = t.outUri ?: return
+    if (!Saver.exists(ctx, uri)) { vm.message = "That file is gone"; return }
+    vm.playing = t
 }
 
 private fun open(ctx: Context, t: Task, vm: AppVm) {
@@ -236,7 +242,7 @@ private fun ActiveRow(t: Task, onRemove: () -> Unit) {
 
 /** A finished file: picture, title, then size, kind and date. */
 @Composable
-private fun DoneRow(t: Task, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+private fun DoneRow(t: Task, onOpen: () -> Unit, onOpenWith: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val kind = (t.outName?.substringAfterLast('.', "") ?: "").uppercase().ifEmpty { t.choice.label }
     val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(t.createdAt))
@@ -254,6 +260,7 @@ private fun DoneRow(t: Task, onOpen: () -> Unit, onShare: () -> Unit, onDelete: 
             IconButton(onClick = { menu = true }, Modifier.size(40.dp)) { Icon(Icons.Rounded.MoreVert, "More") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onOpen() })
+                DropdownMenuItem(text = { Text("Open with…") }, onClick = { menu = false; onOpenWith() })
                 DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; onShare() })
                 DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onDelete() })
             }

@@ -222,7 +222,7 @@ fun HomeScreen(vm: AppVm) {
                 }
             }
         } else {
-            items(feed.items, key = { it.url }) { e -> VideoCard(e) { vm.openEntry(e) } }
+            items(feed.items, key = { it.url }) { e -> VideoCard(e, onClick = { vm.openDetail(e) }, onDownload = { vm.quickDownload(e) }) }
             if (feed.loading) item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
             }
@@ -231,7 +231,7 @@ fun HomeScreen(vm: AppVm) {
 }
 
 @Composable
-private fun VideoCard(e: Entry, onClick: () -> Unit) {
+private fun VideoCard(e: Entry, onClick: () -> Unit, onDownload: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
             if (e.thumbnail != null) AsyncImage(e.thumbnail, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
@@ -247,7 +247,7 @@ private fun VideoCard(e: Entry, onClick: () -> Unit) {
                 val sub = listOf(e.uploader, formatViews(e.views)).filter { it.isNotBlank() }.joinToString(" · ")
                 if (sub.isNotEmpty()) Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.Rounded.Download, "Download", Modifier.padding(start = 4.dp, top = 2.dp).size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            IconButton(onClick = onDownload, Modifier.size(32.dp)) { Icon(Icons.Rounded.Download, "Download", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
         }
     }
 }

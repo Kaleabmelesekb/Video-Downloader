@@ -160,4 +160,70 @@ class ParseTest {
         assertEquals(1234L, e.views)
         assertEquals("https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg", e.thumbnail)
     }
+
+    @Test
+    fun viewsAndDurations() {
+        assertEquals(1_200_000L, Parse.parseViews("1.2M views"))
+        assertEquals(12_345L, Parse.parseViews("12,345 views"))
+        assertEquals(45_000L, Parse.parseViews("45K views"))
+        assertEquals(0L, Parse.parseViews("No views"))
+        assertEquals(3723, Parse.parseDuration("1:02:03"))
+        assertEquals(245, Parse.parseDuration("4:05"))
+        assertEquals(0, Parse.parseDuration(""))
+    }
+
+    @Test
+    fun youtubeSearchAnswer() {
+        val json = """{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
+          {"itemSectionRenderer":{"contents":[
+            {"videoRenderer":{"videoId":"abcdefghijk","title":{"runs":[{"text":"Hello "},{"text":"world"}]},
+              "lengthText":{"simpleText":"3:21"},"viewCountText":{"simpleText":"1,234 views"},"ownerText":{"runs":[{"text":"Some Channel"}]}}},
+            {"adSlotRenderer":{}},
+            {"videoRenderer":{"videoId":"abcdefghijk","title":{"simpleText":"duplicate"}}},
+            {"videoRenderer":{"videoId":"zzzzzzzzzzz","title":{"simpleText":"Second"},"shortViewCountText":{"simpleText":"2.5M views"}}}
+          ]}}]}}}}}"""
+        val r = Parse.searchResults(json)
+        assertEquals(2, r.size)
+        assertEquals("Hello world", r[0].title)
+        assertEquals("https://www.youtube.com/watch?v=abcdefghijk", r[0].url)
+        assertEquals(201, r[0].durationSec)
+        assertEquals(1234L, r[0].views)
+        assertEquals("Some Channel", r[0].uploader)
+        assertEquals(2_500_000L, r[1].views)
+    }
+
+    private val formats = """{"title":"t","formats":[
+        {"url":"https://v/18","protocol":"https","vcodec":"avc1","acodec":"mp4a","height":360,"ext":"mp4"},
+        {"url":"https://v/136","protocol":"https","vcodec":"avc1","acodec":"none","height":720,"ext":"mp4"},
+        {"url":"https://v/137","protocol":"https","vcodec":"avc1","acodec":"none","height":1080,"ext":"mp4"},
+        {"url":"https://v/140","protocol":"https","vcodec":"none","acodec":"mp4a","abr":128,"ext":"m4a"},
+        {"url":"https://v/251","protocol":"https","vcodec":"none","acodec":"opus","abr":160,"ext":"webm"}]}"""
+
+    @Test
+    fun previewPrefersJoiningPictureAndSoundOverTinyReadyFile() {
+        // 720 picture + sound is better than the 360 ready-made file; 1080 is above the preview limit
+        val s = Parse.pickStream(formats)!!
+        assertEquals("https://v/136", s.url)
+        assertEquals("https://v/140", s.audioUrl)
+    }
+
+    @Test
+    fun previewUsesReadyFileWhenItIsTheBest() {
+        val s = Parse.pickStream("""{"formats":[{"url":"https://v/a","protocol":"https","vcodec":"avc1","acodec":"mp4a","height":720,"ext":"mp4","http_headers":{"User-Agent":"x"}}]}""")!!
+        assertEquals("https://v/a", s.url)
+        assertNull(s.audioUrl)
+        assertEquals("x", s.headers["User-Agent"])
+    }
+
+    @Test
+    fun previewFallsBackToTheTopAddress() {
+        assertEquals("https://x/y.mp4", Parse.pickStream("""{"url":"https://x/y.mp4","formats":[]}""")!!.url)
+        assertNull(Parse.pickStream("""{"formats":[]}"""))
+    }
+
+    @Test
+    fun startsFromTheSavedAnswer() {
+        val o = Parse.options(Choice(Kind.Video, 0), "/d/x", false, infoFile = "/d/info.json").toMap()
+        assertEquals("/d/info.json", o["--load-info-json"])
+    }
 }

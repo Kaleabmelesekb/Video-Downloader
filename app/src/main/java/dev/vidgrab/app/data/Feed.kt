@@ -2,12 +2,11 @@ package dev.vidgrab.app.data
 
 import android.app.Application
 import java.io.File
-import java.util.Calendar
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** A group of suggestions on the Home page. Each is made by searching for [queries]. */
-class Category(val key: String, val label: String, val queries: List<String>)
+class Category(val key: String, val label: String, val queries: List<String>, val params: String? = null)
 
 object Feed {
     private lateinit var dir: File
@@ -18,18 +17,23 @@ object Feed {
 
     private val year get() = Calendar.getInstance().get(Calendar.YEAR)
 
-    val trending get() = Category("trending", "Trending", listOf("most viewed videos this week", "viral videos today"))
+    /** YouTube's filter codes: most viewed this week, and newest uploaded today. */
+    private const val POPULAR_WEEK = "CAMSBAgDEAE="
+    private const val NEWEST_TODAY = "CAISBAgCEAE="
+
+    // Trending is what is most watched this week across the usual topics.
+    val trending get() = Category("trending", "Trending", listOf("music video", "funny", "news", "movie trailer", "sports"), POPULAR_WEEK)
 
     /** The fixed groups, after the "For you" one. */
     val categories: List<Category>
         get() = listOf(
             trending,
-            Category("music", "Music", listOf("top songs $year", "new music videos this week")),
-            Category("movies", "Movies", listOf("new movie trailers $year", "official trailer this week")),
-            Category("comedy", "Comedy", listOf("funny videos this week", "stand up comedy $year")),
-            Category("gaming", "Gaming", listOf("gaming highlights this week", "new game trailers $year")),
-            Category("news", "News", listOf("breaking news today", "world news today")),
-            Category("sports", "Sports", listOf("football highlights today", "sports highlights this week")),
+            Category("music", "Music", listOf("music video", "new songs", "live performance"), POPULAR_WEEK),
+            Category("movies", "Movies", listOf("official trailer", "movie clip", "movie scene"), POPULAR_WEEK),
+            Category("comedy", "Comedy", listOf("comedy", "funny moments", "stand up"), POPULAR_WEEK),
+            Category("gaming", "Gaming", listOf("gameplay", "gaming highlights", "game trailer"), POPULAR_WEEK),
+            Category("news", "News", listOf("news", "world news", "breaking news"), NEWEST_TODAY),
+            Category("sports", "Sports", listOf("sports highlights", "football highlights", "basketball highlights"), POPULAR_WEEK),
         )
 
     class Cached(val at: Long, val items: List<Entry>)
