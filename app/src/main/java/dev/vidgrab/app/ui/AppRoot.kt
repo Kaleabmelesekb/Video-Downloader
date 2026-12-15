@@ -6,27 +6,35 @@ import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -47,8 +55,8 @@ private class TabDef(val label: String, val on: ImageVector, val off: ImageVecto
 private val tabs = listOf(
     TabDef("Home", Icons.Rounded.Home, Icons.Outlined.Home),
     TabDef("Browser", Icons.Rounded.Language, Icons.Outlined.Language),
-    TabDef("Downloads", Icons.Rounded.Download, Icons.Outlined.Download),
-    TabDef("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
+    TabDef("My Files", Icons.Rounded.Folder, Icons.Outlined.Folder),
+    TabDef("Me", Icons.Rounded.Person, Icons.Outlined.Person),
 )
 
 @Composable
@@ -69,11 +77,16 @@ fun AppRoot(vm: AppVm, web: WebView) {
             vm.message = null
         }
     }
-    BackHandler(enabled = vm.tab != 0 || vm.analyze !is AnalyzeState.Idle || vm.audioOpen || vm.detail != null) {
+    BackHandler(
+        enabled = vm.tab != 0 || vm.analyze !is AnalyzeState.Idle || vm.audioOpen || vm.detail != null || vm.searchOpen || vm.searchQuery != null,
+    ) {
         when {
             vm.audioOpen -> vm.audioOpen = false
             vm.analyze !is AnalyzeState.Idle -> vm.dismissAnalyze()
+            vm.tab == 0 && vm.searchOpen -> vm.searchOpen = false
             vm.tab == 0 && vm.detail != null -> vm.closeDetail()
+            vm.tab == 0 && vm.searchQuery != null -> vm.clearSearch()
+            vm.tab == 3 && vm.meSub != null -> vm.meSub = null
             vm.tab == 1 && web.canGoBack() -> web.goBack()
             else -> vm.tab = 0
         }
@@ -85,15 +98,7 @@ fun AppRoot(vm: AppVm, web: WebView) {
         bottomBar = {
             Column {
             if (!vm.audioOpen) MiniPlayer(onOpen = { vm.audioOpen = true })
-            if (!wide) NavigationBar {
-                tabs.forEachIndexed { i, t ->
-                    NavigationBarItem(
-                        selected = vm.tab == i, onClick = { vm.tab = i },
-                        icon = { TabIcon(t, vm.tab == i, if (i == 2) activeCount else 0) },
-                        label = { Text(t.label) },
-                    )
-                }
-            }
+            if (!wide) FloatingNav(vm.tab, activeCount) { vm.tab = it }
             }
         },
     ) { pad ->
@@ -109,10 +114,14 @@ fun AppRoot(vm: AppVm, web: WebView) {
             }
             Row(Modifier.weight(1f).fillMaxSize()) {
                 when (vm.tab) {
-                    0 -> if (vm.detail != null) DetailScreen(vm) else HomeScreen(vm)
+                    0 -> when {
+                        vm.searchOpen -> SearchScreen(vm)
+                        vm.detail != null -> DetailScreen(vm)
+                        else -> HomeScreen(vm)
+                    }
                     1 -> BrowserScreen(vm, web)
                     2 -> DownloadsScreen(vm)
-                    else -> SettingsScreen(vm)
+                    else -> MeScreen(vm)
                 }
             }
         }
@@ -124,6 +133,31 @@ fun AppRoot(vm: AppVm, web: WebView) {
 
 @Composable
 private fun TabIcon(t: TabDef, selected: Boolean, badge: Int) {
-    if (badge > 0) BadgedBox(badge = { Badge { Text("$badge") } }) { Icon(if (selected) t.on else t.off, t.label) }
-    else Icon(if (selected) t.on else t.off, t.label)
+    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    if (badge > 0) BadgedBox(badge = { Badge { Text("$badge") } }) { Icon(if (selected) t.on else t.off, t.label, tint = tint) }
+    else Icon(if (selected) t.on else t.off, t.label, tint = tint)
+}
+
+/** The rounded bar that floats above the bottom edge: icon over a small label, the open page in the accent colour. */
+@Composable
+private fun FloatingNav(selected: Int, activeCount: Int, onPick: (Int) -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 10.dp, tonalElevation = 2.dp) {
+            Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEachIndexed { i, t ->
+                    val on = selected == i
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).clickable { onPick(i) }.padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        TabIcon(t, on, if (i == 2) activeCount else 0)
+                        Text(
+                            t.label.uppercase(), fontSize = 10.sp, maxLines = 1,
+                            color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

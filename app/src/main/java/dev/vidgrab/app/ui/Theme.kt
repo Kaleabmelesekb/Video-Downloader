@@ -14,7 +14,7 @@ val Accent = Color(0xFFFF7A1A)
 
 @Composable
 fun VidgrabTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+    val dark = when (dev.vidgrab.app.data.Prefs.theme.v) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     val scheme = if (dark) darkColorScheme(
         primary = Accent, onPrimary = Color(0xFF1A0E00), primaryContainer = Color(0xFF4A2600), onPrimaryContainer = Color(0xFFFFDCC2),
         background = Color(0xFF0E0F12), onBackground = Color(0xFFE8E8EA),
@@ -23,8 +23,8 @@ fun VidgrabTheme(content: @Composable () -> Unit) {
         surfaceContainerHighest = Color(0xFF2B2E35), outlineVariant = Color(0xFF2E3138),
     ) else lightColorScheme(
         primary = Color(0xFFD95F00), onPrimary = Color.White, primaryContainer = Color(0xFFFFDCC2), onPrimaryContainer = Color(0xFF3A1A00),
-        background = Color(0xFFFBF8F5), surface = Color(0xFFFBF8F5), surfaceContainerLow = Color(0xFFF4F0EC),
-        surfaceContainer = Color(0xFFEFEAE5), surfaceContainerHigh = Color(0xFFE8E2DC), surfaceContainerHighest = Color(0xFFE0DAD3),
+        background = Color(0xFFF3F3F4), surface = Color(0xFFF3F3F4), surfaceContainerLow = Color(0xFFFFFFFF),
+        surfaceContainer = Color(0xFFFFFFFF), surfaceContainerHigh = Color(0xFFEAEAEC), surfaceContainerHighest = Color(0xFFE0E0E3),
     )
     MaterialTheme(
         colorScheme = scheme,

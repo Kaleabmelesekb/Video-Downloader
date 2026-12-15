@@ -9,11 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -23,24 +20,21 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,37 +48,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import coil.compose.AsyncImage
-import dev.vidgrab.app.data.Entry
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.vidgrab.app.data.Downloads
 import dev.vidgrab.app.data.Feed
-import dev.vidgrab.app.data.History
 import dev.vidgrab.app.data.Prefs
 
-private class Site(val name: String, val url: String, val color: Color)
+private class Site(val name: String, val url: String, val color: Color, val glyph: String)
 
 private val sites = listOf(
-    Site("YouTube", "https://m.youtube.com", Color(0xFFE62117)),
-    Site("Facebook", "https://m.facebook.com", Color(0xFF1877F2)),
-    Site("Instagram", "https://www.instagram.com", Color(0xFFC13584)),
-    Site("TikTok", "https://www.tiktok.com", Color(0xFF111111)),
-    Site("X", "https://x.com", Color(0xFF222222)),
-    Site("Vimeo", "https://vimeo.com", Color(0xFF1AB7EA)),
-    Site("Dailymotion", "https://www.dailymotion.com", Color(0xFF0066DC)),
-    Site("SoundCloud", "https://soundcloud.com", Color(0xFFFF5500)),
-    Site("Twitch", "https://www.twitch.tv", Color(0xFF9146FF)),
-    Site("Reddit", "https://www.reddit.com", Color(0xFFFF4500)),
+    Site("YouTube", "https://m.youtube.com", Color(0xFFE62117), "▶"),
+    Site("Facebook", "https://m.facebook.com", Color(0xFF1877F2), "f"),
+    Site("Instagram", "https://www.instagram.com", Color(0xFFC13584), "◎"),
+    Site("TikTok", "https://www.tiktok.com", Color(0xFF111111), "♪"),
 )
 
 fun formatViews(n: Long): String = when {
@@ -98,9 +82,10 @@ fun formatViews(n: Long): String = when {
 @Composable
 fun HomeScreen(vm: AppVm) {
     val ctx = LocalContext.current
-    var text by remember { mutableStateOf("") }
     var clip by remember { mutableStateOf<String?>(null) }
     var dismissedClip by remember { mutableStateOf<String?>(null) }
+    val tasks by Downloads.tasks.collectAsStateWithLifecycle()
+    val active = tasks.count { it.active }
 
     // Look at the clipboard each time the person comes back to the app.
     val owner = LocalLifecycleOwner.current
@@ -114,45 +99,34 @@ fun HomeScreen(vm: AppVm) {
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-
-    fun go(input: String) {
-        val t = input.trim()
-        if (t.isEmpty()) return
-        if (Links.looksLikeUrl(t)) vm.analyze(t) else vm.search(t)
-    }
-
     LaunchedEffect(vm.feedKey) { vm.loadFeed(vm.feedKey) }
 
     val searching = vm.searchQuery != null
     val feed = if (searching) vm.searchState else (vm.feeds[vm.feedKey] ?: FeedState(loading = true))
-    val hasHistory = History.events().isNotEmpty()
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(168.dp),
-        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        columns = GridCells.Adaptive(340.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
+        // The search pill: tapping it opens the search page.
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it },
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp),
-                    placeholder = { Text("Search, or paste a link") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(28.dp),
-                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val pasted = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty()
-                            if (pasted.isNotBlank()) { text = Links.extract(pasted) ?: pasted; go(text) }
-                        }) { Icon(Icons.Rounded.ContentPaste, "Paste") }
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { go(text) }),
-                )
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    Modifier.weight(1f).widthIn(max = 720.dp).clickable { vm.searchOpen = true },
+                    shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 1.dp,
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Search or enter url", Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                IconButton(onClick = { vm.tab = 2 }) {
+                    if (active > 0) BadgedBox(badge = { Badge { Text("$active") } }) { Icon(Icons.Outlined.FileDownload, "Downloads", Modifier.size(28.dp)) }
+                    else Icon(Icons.Outlined.FileDownload, "Downloads", Modifier.size(28.dp))
+                }
             }
         }
         val c = clip
@@ -168,44 +142,36 @@ fun HomeScreen(vm: AppVm) {
                 }
             }
         }
+        if (!searching) item(span = { GridItemSpan(maxLineSpan) }) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                item { Chip("All", vm.feedKey == "foryou") { vm.feedKey = "foryou" } }
+                items(Feed.categories) { cat -> Chip(cat.label, vm.feedKey == cat.key) { vm.feedKey = cat.key } }
+            }
+        }
         // Shortcuts to the big sites, which open in the built-in browser.
         item(span = { GridItemSpan(maxLineSpan) }) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-                items(sites) { s ->
-                    Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { vm.openInBrowser(s.url) }.widthIn(min = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(48.dp).clip(CircleShape).background(s.color), contentAlignment = Alignment.Center) {
-                            Text(s.name.first().toString(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                sites.forEach { s ->
+                    Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { vm.openInBrowser(s.url) }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(s.color), contentAlignment = Alignment.Center) {
+                            Text(s.glyph, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 24.sp)
                         }
-                        Text(s.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                        Text(s.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                     }
+                }
+                Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { vm.tab = 1 }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Apps, null, Modifier.size(28.dp))
+                    }
+                    Text("Sites", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
-        if (searching) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Results for “${vm.searchQuery}”", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = { vm.openInBrowser(Links.searchUrl(vm.searchQuery.orEmpty())) }) { Text("On the web") }
-                    IconButton(onClick = { vm.clearSearch() }) { Icon(Icons.Rounded.Close, "Close search") }
-                }
-            }
-        } else {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item { FilterChip(selected = vm.feedKey == "foryou", onClick = { vm.feedKey = "foryou" }, label = { Text("For you") }) }
-                        items(Feed.categories) { cat ->
-                            FilterChip(selected = vm.feedKey == cat.key, onClick = { vm.feedKey = cat.key }, label = { Text(cat.label) })
-                        }
-                    }
-                    IconButton(onClick = { vm.loadFeed(vm.feedKey, force = true) }) { Icon(Icons.Rounded.Refresh, "Refresh") }
-                }
-            }
-            if (vm.feedKey == "foryou") item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    if (hasHistory) "Picked from what you searched and downloaded" else "Popular right now. This learns what you like as you use it.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        if (searching) item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Results for “${vm.searchQuery}”", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = { vm.openInBrowser(Links.searchUrl(vm.searchQuery.orEmpty())) }) { Text("On the web") }
+                IconButton(onClick = { vm.clearSearch() }) { Icon(Icons.Rounded.Close, "Close search") }
             }
         }
         if (feed.items.isEmpty()) {
@@ -222,7 +188,9 @@ fun HomeScreen(vm: AppVm) {
                 }
             }
         } else {
-            items(feed.items, key = { it.url }) { e -> VideoCard(e, onClick = { vm.openDetail(e) }, onDownload = { vm.analyze(e.url, e) }) }
+            items(feed.items, key = { it.url }) { e ->
+                EntryCard(e, onOpen = { vm.openDetail(e) }, onDownload = { vm.analyze(e.url, e) }, onMp3 = { vm.analyze(e.url, e, audio = true) })
+            }
             if (feed.loading) item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
             }
@@ -230,24 +198,18 @@ fun HomeScreen(vm: AppVm) {
     }
 }
 
+/** A pill in the row of groups: dark when it is the one showing. */
 @Composable
-private fun VideoCard(e: Entry, onClick: () -> Unit, onDownload: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            if (e.thumbnail != null) AsyncImage(e.thumbnail, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-            val d = formatDuration(e.durationSec)
-            if (d.isNotEmpty()) Text(
-                d, fontSize = 11.sp, color = Color.White,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
-            )
-        }
-        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                val sub = listOf(e.uploader, formatViews(e.views)).filter { it.isNotBlank() }.joinToString(" · ")
-                if (sub.isNotEmpty()) Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton(onClick = onDownload, Modifier.size(32.dp)) { Icon(Icons.Rounded.Download, "Download", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
-        }
+private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        Modifier.clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(22.dp),
+        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerLow,
+        shadowElevation = if (selected) 0.dp else 1.dp,
+    ) {
+        Text(
+            label, Modifier.padding(horizontal = 18.dp, vertical = 10.dp), style = MaterialTheme.typography.titleSmall,
+            color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }

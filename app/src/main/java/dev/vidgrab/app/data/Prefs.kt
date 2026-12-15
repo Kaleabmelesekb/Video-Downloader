@@ -41,6 +41,8 @@ object Prefs {
     lateinit var lastEngineUpdate: LongPrefHolder
     lateinit var homeVisited: BoolPref
     lateinit var fastDownloads: BoolPref
+    /** 0 follow the phone, 1 light, 2 dark. */
+    lateinit var theme: IntPref
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("vidgrab", Context.MODE_PRIVATE)
@@ -53,6 +55,7 @@ object Prefs {
         lastEngineUpdate = LongPrefHolder(sp, "engine_update")
         homeVisited = BoolPref(sp, "home_visited", false)
         fastDownloads = BoolPref(sp, "fast", true)
+        theme = IntPref(sp, "theme", 0)
     }
 }
 

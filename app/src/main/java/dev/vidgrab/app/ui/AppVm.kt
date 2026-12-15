@@ -60,6 +60,29 @@ class AppVm : ViewModel() {
     var searchState by mutableStateOf(FeedState())
         private set
 
+    // The search page, the Me page's sub-pages, and what the typed words could be completed to.
+    var searchOpen by mutableStateOf(false)
+    var meSub by mutableStateOf<String?>(null)
+    var suggestions by mutableStateOf<List<String>>(emptyList())
+        private set
+    private var suggestJob: Job? = null
+
+    /** Called as the person types; asks YouTube for completions after a short pause. */
+    fun onQuery(q: String) {
+        suggestJob?.cancel()
+        if (q.isBlank() || Links.looksLikeUrl(q)) { suggestions = emptyList(); return }
+        suggestJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(180)
+            suggestions = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.vidgrab.app.engine.Innertube.suggest(q.trim()) }.take(10)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }
+    }
+
     private var job: Job? = null
     private var searchJob: Job? = null
 
@@ -117,7 +140,7 @@ class AppVm : ViewModel() {
     }
 
     fun download(info: MediaInfo, choice: Choice) {
-        Downloads.enqueue(info.url, info.title, info.thumbnail, info.site, choice)
+        Downloads.enqueue(info.url, info.title, info.thumbnail, info.site, choice, info.durationSec, Downloads.qualityFor(choice, info.heights.firstOrNull() ?: 0))
         History.record("download", title = info.title, uploader = info.uploader)
         message = "Added to downloads"
         val stubTitle = Links.host(info.url)
@@ -151,7 +174,7 @@ class AppVm : ViewModel() {
 
     /** A card was tapped: remember it as an interest, and open the download sheet. */
     fun openEntry(e: Entry) {
-        History.record("open", title = e.title, uploader = e.uploader)
+        History.record("open", title = e.title, uploader = e.uploader, url = e.url, thumb = e.thumbnail.orEmpty())
         analyze(e.url, e)
     }
 
@@ -235,7 +258,7 @@ class AppVm : ViewModel() {
     var audioOpen by mutableStateOf(false)
 
     fun openDetail(e: Entry) {
-        History.record("open", title = e.title, uploader = e.uploader)
+        History.record("open", title = e.title, uploader = e.uploader, url = e.url, thumb = e.thumbnail.orEmpty())
         detailStack.add(e)
         // The link is read once, and both the preview and the download use that reading.
         viewModelScope.launch {
@@ -271,7 +294,7 @@ class AppVm : ViewModel() {
     /** Downloads straight from a card, without opening it: the usual quality, no questions. */
     fun quickDownload(e: Entry, audio: Boolean = false) {
         val choice = if (audio) Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 192) else Choice(Kind.Video, height = Prefs.defaultHeight.v)
-        Downloads.enqueue(e.url, e.title, e.thumbnail, "YouTube", choice)
+        Downloads.enqueue(e.url, e.title, e.thumbnail, "YouTube", choice, e.durationSec, Downloads.qualityFor(choice, 0))
         History.record("download", title = e.title, uploader = e.uploader)
         message = "Downloading · ${choice.label}"
     }

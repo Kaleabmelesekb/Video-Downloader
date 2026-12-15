@@ -45,6 +45,7 @@ object Feed {
             Entry(
                 e.optString("t"), e.optString("l"), e.optString("p").ifBlank { null }, e.optInt("d"),
                 uploader = e.optString("u"), views = e.optLong("v"),
+                avatar = e.optString("a").ifBlank { null }, published = e.optString("pub"),
             )
         }
         Cached(o.optLong("at"), list)
@@ -55,7 +56,7 @@ object Feed {
     fun store(key: String, items: List<Entry>) {
         try {
             val a = JSONArray()
-            items.forEach { a.put(JSONObject().put("t", it.title).put("l", it.url).put("p", it.thumbnail ?: "").put("d", it.durationSec).put("u", it.uploader).put("v", it.views)) }
+            items.forEach { a.put(JSONObject().put("t", it.title).put("l", it.url).put("p", it.thumbnail ?: "").put("d", it.durationSec).put("u", it.uploader).put("v", it.views).put("a", it.avatar ?: "").put("pub", it.published)) }
             File(dir, "$key.json").writeText(JSONObject().put("at", System.currentTimeMillis()).put("items", a).toString())
         } catch (_: Throwable) {
         }

@@ -22,7 +22,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -43,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -62,23 +66,43 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val tabNames = listOf("Downloads", "Video", "Music")
+private val tabNames = listOf("Downloads", "Videos", "Music")
+private val sortNames = listOf("Newest first", "Oldest first", "Largest first")
 
 @Composable
 fun DownloadsScreen(vm: AppVm) {
     val all by Downloads.tasks.collectAsStateWithLifecycle()
     var tab by remember { mutableIntStateOf(0) }
+    var sort by remember { mutableIntStateOf(0) }
+    var topMenu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
     // Anything not finished stays in the first tab, with its progress.
     val active = if (tab == 0) all.filter { it.status != Status.Done } else emptyList()
     val done = all.filter {
         it.status == Status.Done && (tab == 0 || (tab == 1 && it.choice.kind == Kind.Video) || (tab == 2 && it.choice.kind == Kind.Audio))
+    }.let { l ->
+        when (sort) {
+            1 -> l.sortedBy { it.createdAt }
+            2 -> l.sortedByDescending { it.bytes }
+            else -> l.sortedByDescending { it.createdAt }
+        }
     }
     var confirmDelete by remember { mutableStateOf<Task?>(null) }
     val ctx = LocalContext.current
 
     Column(Modifier.fillMaxSize()) {
-        Text("My Files", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("My Files", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            IconButton(onClick = { Downloads.clearFinished(); vm.message = "List cleared. The files are kept." }) { Icon(Icons.Rounded.DeleteSweep, "Clear the list") }
+            Box {
+                IconButton(onClick = { topMenu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
+                    DropdownMenuItem(text = { Text("Pause all") }, onClick = { topMenu = false; all.filter { it.status == Status.Running || it.status == Status.Queued }.forEach { Downloads.pause(it.id) } })
+                    DropdownMenuItem(text = { Text("Resume all") }, onClick = { topMenu = false; all.filter { it.status == Status.Paused }.forEach { Downloads.resume(it.id) } })
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             tabNames.forEachIndexed { i, name ->
                 Column(Modifier.weight(1f).clickable { tab = i }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -86,7 +110,23 @@ fun DownloadsScreen(vm: AppVm) {
                         fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal,
                         color = if (tab == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (tab == i) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent))
+                    Box(Modifier.fillMaxWidth(0.4f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (tab == i) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Downloaded ${done.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            Box {
+                Row(Modifier.clip(RoundedCornerShape(16.dp)).clickable { sortMenu = true }.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (sort == 0) "All Files" else sortNames[sort], style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Rounded.ArrowDropDown, null)
+                }
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    sortNames.forEachIndexed { i, n -> DropdownMenuItem(text = { Text(n) }, onClick = { sortMenu = false; sort = i }) }
                 }
             }
         }
@@ -98,16 +138,13 @@ fun DownloadsScreen(vm: AppVm) {
                 )
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (active.isNotEmpty()) {
-                    item { SectionHeader("Downloading", active.size, null) }
+                    item { Text("Downloading · ${active.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
                     items(active, key = { it.id }) { t -> ActiveRow(t, onRemove = { confirmDelete = t }) }
                 }
-                if (done.isNotEmpty()) {
-                    item { SectionHeader("Downloaded", done.size, if (tab == 0) "Clear list" else null) }
-                    items(done, key = { it.id }) { t ->
-                        DoneRow(t, onOpen = { play(ctx, t, vm, done) }, onOpenWith = { open(ctx, t, vm) }, onShare = { share(ctx, t) }, onDelete = { confirmDelete = t })
-                    }
+                items(done, key = { it.id }) { t ->
+                    DoneRow(t, onOpen = { play(ctx, t, vm, done) }, onOpenWith = { open(ctx, t, vm) }, onShare = { share(ctx, t) }, onDelete = { confirmDelete = t })
                 }
             }
         }
@@ -129,19 +166,6 @@ fun DownloadsScreen(vm: AppVm) {
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String, count: Int, action: String?) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            "$count", Modifier.padding(start = 8.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 1.dp),
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Spacer(Modifier.weight(1f))
-        if (action != null) TextButton(onClick = { Downloads.clearFinished() }) { Text(action) }
     }
 }
 
@@ -202,10 +226,21 @@ private fun leftText(sec: Long): String {
 }
 
 @Composable
-private fun Thumb(t: Task, modifier: Modifier) {
-    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+private fun Thumb(t: Task, modifier: Modifier, badges: Boolean = false) {
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
         if (t.thumbnail != null) AsyncImage(t.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(if (t.choice.kind == Kind.Audio) Icons.Rounded.Audiotrack else Icons.Rounded.Movie, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (badges) {
+            if (t.quality.isNotEmpty()) Text(
+                t.quality, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Black,
+                modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).background(Color(0xFFFFC928), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+            )
+            val d = formatDuration(t.durationSec)
+            if (d.isNotEmpty()) Text(
+                d, fontSize = 11.sp, color = Color.White,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+            )
+        }
     }
 }
 
@@ -266,10 +301,10 @@ private fun DoneRow(t: Task, onOpen: () -> Unit, onOpenWith: () -> Unit, onShare
     val kind = (t.outName?.substringAfterLast('.', "") ?: "").uppercase().ifEmpty { t.choice.label }
     val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(t.createdAt))
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
-        Thumb(t, Modifier.width(112.dp))
+        Thumb(t, Modifier.width(150.dp), badges = true)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(t.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 listOf(formatSize(t.bytes), kind, date).filter { it.isNotBlank() }.joinToString("  |  "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -4,6 +4,7 @@ import android.app.Application
 import dev.vidgrab.app.data.Downloads
 import dev.vidgrab.app.data.Feed
 import dev.vidgrab.app.data.History
+import dev.vidgrab.app.data.Saved
 import dev.vidgrab.app.data.Prefs
 import dev.vidgrab.app.engine.Engine
 
@@ -14,6 +15,7 @@ class VidgrabApp : Application() {
         Downloads.init(this)
         History.init(this)
         Feed.init(this)
+        Saved.init(this)
         Engine.init(this)
     }
 }

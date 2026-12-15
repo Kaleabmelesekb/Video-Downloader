@@ -226,4 +226,26 @@ class ParseTest {
         val o = Parse.options(Choice(Kind.Video, 0), "/d/x", false, infoFile = "/d/info.json").toMap()
         assertEquals("/d/info.json", o["--load-info-json"])
     }
+
+    @Test
+    fun shortensHowLongAgo() {
+        assertEquals("1mo ago", Parse.shortAgo("1 month ago"))
+        assertEquals("3d ago", Parse.shortAgo("Streamed 3 days ago"))
+        assertEquals("2y ago", Parse.shortAgo("2 years ago"))
+    }
+
+    @Test
+    fun readsSearchSuggestions() {
+        val body = """window.google.ac.h(["lofi",[["lofi hip hop",0],["lofi girl",0]],{"k":1}])"""
+        assertEquals(listOf("lofi hip hop", "lofi girl"), Parse.suggestions(body))
+        assertTrue(Parse.suggestions("nothing").isEmpty())
+    }
+
+    @Test
+    fun badgeTextForQuality() {
+        assertEquals("4K HD", dev.vidgrab.app.data.Downloads.qualityFor(Choice(Kind.Video, 2160), 0))
+        assertEquals("1080P HD", dev.vidgrab.app.data.Downloads.qualityFor(Choice(Kind.Video, 0), 1080))
+        assertEquals("480P", dev.vidgrab.app.data.Downloads.qualityFor(Choice(Kind.Video, 480), 0))
+        assertEquals("192K", dev.vidgrab.app.data.Downloads.qualityFor(Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 192), 0))
+    }
 }

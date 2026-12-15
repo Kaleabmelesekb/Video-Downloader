@@ -61,16 +61,30 @@ object Downloads {
     fun get(id: String): Task? = _tasks.value.firstOrNull { it.id == id }
 
     /** Adds one download to the queue. */
-    fun enqueue(url: String, title: String, thumbnail: String?, site: String, choice: Choice): String {
-        val t = Task(UUID.randomUUID().toString(), url, title.ifBlank { url }, thumbnail, site, choice)
+    fun enqueue(url: String, title: String, thumbnail: String?, site: String, choice: Choice, durationSec: Int = 0, quality: String = ""): String {
+        val t = Task(UUID.randomUUID().toString(), url, title.ifBlank { url }, thumbnail, site, choice, durationSec = durationSec, quality = quality)
         _tasks.update { listOf(t) + it }
         persist()
         pump()
         return t.id
     }
 
+    /** The badge text for a finished picture: 1080P HD, 4K HD, 480P; the format for sound. */
+    fun qualityFor(choice: Choice, bestHeight: Int): String {
+        if (choice.kind == Kind.Audio) return if (choice.audioKbps > 0) "${choice.audioKbps}K" else choice.audioFormat.uppercase()
+        val h = if (choice.height > 0) choice.height else bestHeight
+        return when {
+            h <= 0 -> ""
+            h >= 4320 -> "8K HD"
+            h >= 2160 -> "4K HD"
+            h >= 1440 -> "2K HD"
+            h >= 720 -> "${h}P HD"
+            else -> "${h}P"
+        }
+    }
+
     fun enqueueAll(entries: List<Entry>, site: String, choice: Choice) {
-        val fresh = entries.map { Task(UUID.randomUUID().toString(), it.url, it.title, it.thumbnail, site, choice) }
+        val fresh = entries.map { Task(UUID.randomUUID().toString(), it.url, it.title, it.thumbnail, site, choice, durationSec = it.durationSec, quality = qualityFor(choice, 0)) }
         _tasks.update { fresh + it }
         persist()
         pump()

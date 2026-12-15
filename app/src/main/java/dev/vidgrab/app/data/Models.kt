@@ -8,6 +8,8 @@ enum class Status { Queued, Running, Paused, Done, Failed, Canceled }
 data class Entry(
     val title: String, val url: String, val thumbnail: String?, val durationSec: Int,
     val uploader: String = "", val views: Long = 0,
+    /** The channel's round picture and when the video went up ("1mo ago"), when the search gave them. */
+    val avatar: String? = null, val published: String = "",
 )
 
 /** What a link turned out to be: one video or sound, or a playlist of them. */
@@ -65,6 +67,9 @@ data class Task(
     val bytes: Long = 0,
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    val durationSec: Int = 0,
+    /** What the picture quality badge says, such as "1080P HD". */
+    val quality: String = "",
 ) {
     val active: Boolean get() = status == Status.Queued || status == Status.Running || status == Status.Paused
 }

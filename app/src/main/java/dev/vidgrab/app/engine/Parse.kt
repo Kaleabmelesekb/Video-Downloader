@@ -171,6 +171,38 @@ object Parse {
         return (0 until runs.length()).joinToString("") { runs.optJSONObject(it)?.optString("text").orEmpty() }
     }
 
+    private fun avatarOf(v: JSONObject): String? {
+        val t = v.optJSONObject("channelThumbnailSupportedRenderers")?.optJSONObject("channelThumbnailWithLinkRenderer")
+            ?.optJSONObject("thumbnail")?.optJSONArray("thumbnails") ?: return null
+        val u = t.optJSONObject(0)?.optString("url").orEmpty()
+        return when {
+            u.startsWith("//") -> "https:$u"
+            u.startsWith("http") -> u
+            else -> null
+        }
+    }
+
+    /** Reads `window.google.ac.h(["query",[["one",0],["two",0]],{...}])` into the list of suggestions. */
+    fun suggestions(body: String): List<String> {
+        val start = body.indexOf('[')
+        val end = body.lastIndexOf(')')
+        if (start < 0 || end <= start) return emptyList()
+        return try {
+            val a = JSONArray(body.substring(start, end))
+            val list = a.optJSONArray(1) ?: return emptyList()
+            (0 until list.length()).mapNotNull { i -> list.optJSONArray(i)?.optString(0)?.takeIf { it.isNotBlank() } }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /** "1 month ago" -> "1mo ago", "Streamed 3 days ago" -> "3d ago". */
+    fun shortAgo(text: String): String {
+        val m = Regex("(\\d+)\\s+(second|minute|hour|day|week|month|year)s?\\s+ago").find(text) ?: return text.trim()
+        val unit = when (m.groupValues[2]) { "second" -> "s"; "minute" -> "min"; "hour" -> "h"; "day" -> "d"; "week" -> "w"; "month" -> "mo"; else -> "y" }
+        return "${m.groupValues[1]}$unit ago"
+    }
+
     /** Reads the videos out of what YouTube's search answers with, wherever in the answer they sit. */
     fun searchResults(json: String): List<Entry> {
         val out = ArrayList<Entry>()
@@ -188,6 +220,7 @@ object Parse {
                                     text(v.optJSONObject("title")).ifEmpty { id }, "https://www.youtube.com/watch?v=$id",
                                     "https://i.ytimg.com/vi/$id/mqdefault.jpg", parseDuration(text(v.optJSONObject("lengthText"))),
                                     uploader = text(v.optJSONObject("ownerText")), views = parseViews(views),
+                                    avatar = avatarOf(v), published = shortAgo(text(v.optJSONObject("publishedTimeText"))),
                                 ),
                             )
                         }

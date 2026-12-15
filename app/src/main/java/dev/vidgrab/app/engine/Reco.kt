@@ -3,7 +3,10 @@ package dev.vidgrab.app.engine
 import dev.vidgrab.app.data.Entry
 
 /** What the person did in the app, kept to suggest more of what they like. [kind] is "download", "search" or "open". */
-data class Event(val kind: String, val title: String, val uploader: String, val query: String, val at: Long)
+data class Event(
+    val kind: String, val title: String, val uploader: String, val query: String, val at: Long,
+    val url: String = "", val thumb: String = "",
+)
 
 /** Works out what to suggest from past events. No Android in here, so it can be tested. */
 object Reco {

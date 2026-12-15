@@ -34,4 +34,19 @@ object Innertube {
             c.disconnect()
         }
     }
+
+    /** What YouTube would complete the typed words to, best first. */
+    fun suggest(query: String): List<String> {
+        val q = java.net.URLEncoder.encode(query, "UTF-8")
+        val c = URL("https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=en&ds=yt&q=$q").openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 4000
+            c.readTimeout = 4000
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+            if (c.responseCode !in 200..299) return emptyList()
+            return Parse.suggestions(c.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            c.disconnect()
+        }
+    }
 }
