@@ -55,6 +55,7 @@ fun SettingsScreen(vm: AppVm) {
 
         Section("Options")
         Toggle("Wi-Fi only", "Wait for Wi-Fi instead of using mobile data.", Prefs.wifiOnly.v) { Prefs.wifiOnly.v = it; dev.vidgrab.app.data.Downloads.pump() }
+        Toggle("Fast downloads", "Use many connections at once. Turn off if a site refuses to download.", Prefs.fastDownloads.v) { Prefs.fastDownloads.v = it }
         Toggle("Add English subtitles", "Put English subtitles inside videos that have them.", Prefs.embedSubs.v) { Prefs.embedSubs.v = it }
         Toggle("Look for links on the clipboard", "Offer to download a link you just copied.", Prefs.watchClipboard.v) { Prefs.watchClipboard.v = it }
 

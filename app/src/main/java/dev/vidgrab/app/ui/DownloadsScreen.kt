@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -22,15 +23,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -49,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,37 +56,56 @@ import dev.vidgrab.app.data.Kind
 import dev.vidgrab.app.data.Saver
 import dev.vidgrab.app.data.Status
 import dev.vidgrab.app.data.Task
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val tabNames = listOf("Downloads", "Video", "Music")
 
 @Composable
 fun DownloadsScreen(vm: AppVm) {
     val all by Downloads.tasks.collectAsStateWithLifecycle()
     var tab by remember { mutableIntStateOf(0) }
-    val active = all.filter { it.active || it.status == Status.Failed || it.status == Status.Canceled }
-    val done = all.filter { it.status == Status.Done }
-    val list = if (tab == 0) active else done
+    // Anything not finished stays in the first tab, with its progress.
+    val active = if (tab == 0) all.filter { it.status != Status.Done } else emptyList()
+    val done = all.filter {
+        it.status == Status.Done && (tab == 0 || (tab == 1 && it.choice.kind == Kind.Video) || (tab == 2 && it.choice.kind == Kind.Audio))
+    }
     var confirmDelete by remember { mutableStateOf<Task?>(null) }
     val ctx = LocalContext.current
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Text("Downloads", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("In progress (${active.size})") })
-            FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Finished (${done.size})") })
-            Spacer(Modifier.weight(1f))
-            if (tab == 1 && done.isNotEmpty()) TextButton(onClick = { Downloads.clearFinished() }) { Text("Clear list") }
+    Column(Modifier.fillMaxSize()) {
+        Text("My Files", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+        Row(Modifier.fillMaxWidth()) {
+            tabNames.forEachIndexed { i, name ->
+                Column(Modifier.weight(1f).clickable { tab = i }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        name, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal,
+                        color = if (tab == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (tab == i) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent))
+                }
+            }
         }
-        if (list.isEmpty()) {
+        if (active.isEmpty() && done.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    if (tab == 0) "Nothing downloading.\nPaste a link on the Home tab." else "Finished downloads appear here.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    when (tab) { 0 -> "Nothing here yet.\nFind something on the Home tab."; 1 -> "Downloaded videos appear here."; else -> "Downloaded music appears here." },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
                 )
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)) {
-                items(list, key = { it.id }) { t ->
-                    TaskRow(t, onOpen = { open(ctx, t, vm) }, onShare = { share(ctx, t) }, onDelete = { confirmDelete = t })
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (active.isNotEmpty()) {
+                    item { SectionHeader("Downloading", active.size, null) }
+                    items(active, key = { it.id }) { t -> ActiveRow(t, onRemove = { confirmDelete = t }) }
+                }
+                if (done.isNotEmpty()) {
+                    item { SectionHeader("Downloaded", done.size, if (tab == 0) "Clear list" else null) }
+                    items(done, key = { it.id }) { t ->
+                        DoneRow(t, onOpen = { open(ctx, t, vm) }, onShare = { share(ctx, t) }, onDelete = { confirmDelete = t })
+                    }
                 }
             }
         }
@@ -96,11 +113,11 @@ fun DownloadsScreen(vm: AppVm) {
     confirmDelete?.let { t ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Remove this download?") },
-            text = { Text(if (t.status == Status.Done) "You can also delete the file from your phone." else "The part already downloaded is thrown away.") },
+            title = { Text(if (t.status == Status.Done) "Delete this file?" else "Remove this download?") },
+            text = { Text(if (t.status == Status.Done) "You can also keep the file and only remove it from this list." else "The part already downloaded is thrown away.") },
             confirmButton = {
                 TextButton(onClick = { Downloads.remove(t.id, deleteFile = true); confirmDelete = null }) {
-                    Text(if (t.status == Status.Done) "Delete file too" else "Remove")
+                    Text(if (t.status == Status.Done) "Delete file" else "Remove")
                 }
             },
             dismissButton = {
@@ -110,6 +127,19 @@ fun DownloadsScreen(vm: AppVm) {
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, count: Int, action: String?) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "$count", Modifier.padding(start = 8.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 1.dp),
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Spacer(Modifier.weight(1f))
+        if (action != null) TextButton(onClick = { Downloads.clearFinished() }) { Text(action) }
     }
 }
 
@@ -134,66 +164,98 @@ private fun share(ctx: Context, t: Task) {
     }
 }
 
+private fun leftText(sec: Long): String {
+    if (sec <= 0) return ""
+    val h = sec / 3600
+    val m = sec / 60 % 60
+    val s = sec % 60
+    return when {
+        h > 0 -> "${h}h${m}m left"
+        m > 0 -> "${m}m${s}s left"
+        else -> "${s}s left"
+    }
+}
+
 @Composable
-private fun TaskRow(t: Task, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .then(if (t.status == Status.Done) Modifier.clickable(onClick = onOpen) else Modifier).padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            if (t.thumbnail != null) AsyncImage(t.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Icon(if (t.choice.kind == Kind.Audio) Icons.Rounded.Audiotrack else Icons.Rounded.Movie, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Text(t.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(3.dp))
+private fun Thumb(t: Task, modifier: Modifier) {
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+        if (t.thumbnail != null) AsyncImage(t.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(if (t.choice.kind == Kind.Audio) Icons.Rounded.Audiotrack else Icons.Rounded.Movie, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A download that is waiting, running, paused or has failed: picture, title, bar, then speed and time left. */
+@Composable
+private fun ActiveRow(t: Task, onRemove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Thumb(t, Modifier.width(112.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(t.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
             when (t.status) {
-                Status.Running -> {
-                    LinearProgressIndicator(progress = { t.progress }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)))
+                Status.Running, Status.Paused -> {
+                    LinearProgressIndicator(progress = { t.progress }, modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)))
                     Spacer(Modifier.height(4.dp))
-                    val parts = buildList {
-                        if (t.phase.isNotEmpty()) add(t.phase) else {
-                            add("${(t.progress * 100).toInt()}%")
-                            if (t.totalText.isNotEmpty()) add(t.totalText)
-                            if (t.speed.isNotEmpty()) add(t.speed)
-                            if (t.etaSec > 0) add("${formatDuration(t.etaSec.toInt())} left")
+                    if (t.status == Status.Running && t.phase.isNotEmpty()) {
+                        Text(t.phase, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Row {
+                            Text(
+                                (if (t.status == Status.Paused) "Paused · " else "") + "${(t.progress * 100).toInt()}%" + (if (t.totalText.isNotEmpty()) " of ${t.totalText}" else ""),
+                                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (t.status == Status.Running) Row {
+                            Text(t.speed, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                            Text(leftText(t.etaSec), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Status.Queued -> Text(t.phase.ifEmpty { "Waiting…" } + " · " + t.choice.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Status.Paused -> {
-                    LinearProgressIndicator(progress = { t.progress }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)))
-                    Text("Paused · ${(t.progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
                 Status.Failed -> Text(t.error ?: "Failed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Status.Canceled -> Text("Cancelled", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Status.Done -> Text(
-                    listOf(t.choice.label, formatSize(t.bytes), t.site).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Status.Done -> Unit
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            when (t.status) {
-                Status.Running -> {
-                    IconButton(onClick = { Downloads.pause(t.id) }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Pause, "Pause") }
-                    IconButton(onClick = { Downloads.cancel(t.id) }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Cancel") }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                when (t.status) {
+                    Status.Running -> DropdownMenuItem(text = { Text("Pause") }, onClick = { menu = false; Downloads.pause(t.id) })
+                    Status.Paused, Status.Failed, Status.Canceled ->
+                        DropdownMenuItem(text = { Text(if (t.status == Status.Paused) "Resume" else "Try again") }, onClick = { menu = false; Downloads.resume(t.id) })
+                    else -> Unit
                 }
-                Status.Queued -> IconButton(onClick = { Downloads.cancel(t.id) }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Cancel") }
-                Status.Paused -> {
-                    IconButton(onClick = { Downloads.resume(t.id) }, Modifier.size(36.dp)) { Icon(Icons.Rounded.PlayArrow, "Resume") }
-                    IconButton(onClick = onDelete, Modifier.size(36.dp)) { Icon(Icons.Rounded.Delete, "Remove") }
-                }
-                Status.Failed, Status.Canceled -> {
-                    IconButton(onClick = { Downloads.resume(t.id) }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Refresh, "Try again") }
-                    IconButton(onClick = onDelete, Modifier.size(36.dp)) { Icon(Icons.Rounded.Delete, "Remove") }
-                }
-                Status.Done -> {
-                    IconButton(onClick = onShare, Modifier.size(36.dp)) { Icon(Icons.Rounded.Share, "Share") }
-                    IconButton(onClick = onDelete, Modifier.size(36.dp)) { Icon(Icons.Rounded.Delete, "Delete") }
-                }
+                if (t.status == Status.Running || t.status == Status.Queued) DropdownMenuItem(text = { Text("Cancel") }, onClick = { menu = false; Downloads.cancel(t.id) })
+                DropdownMenuItem(text = { Text("Remove") }, onClick = { menu = false; onRemove() })
+            }
+        }
+    }
+}
+
+/** A finished file: picture, title, then size, kind and date. */
+@Composable
+private fun DoneRow(t: Task, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val kind = (t.outName?.substringAfterLast('.', "") ?: "").uppercase().ifEmpty { t.choice.label }
+    val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(t.createdAt))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
+        Thumb(t, Modifier.width(112.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(t.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                listOf(formatSize(t.bytes), kind, date).filter { it.isNotBlank() }.joinToString("  |  "),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Box {
+            IconButton(onClick = { menu = true }, Modifier.size(40.dp)) { Icon(Icons.Rounded.MoreVert, "More") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onOpen() })
+                DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; onShare() })
+                DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onDelete() })
             }
         }
     }

@@ -83,6 +83,7 @@ dependencies {
     // The download engine: yt-dlp with its own Python, plus ffmpeg to join video and sound and to make MP3.
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:aria2c:0.18.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

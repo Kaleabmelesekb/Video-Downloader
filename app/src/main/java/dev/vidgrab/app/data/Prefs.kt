@@ -40,10 +40,11 @@ object Prefs {
     lateinit var watchClipboard: BoolPref
     lateinit var lastEngineUpdate: LongPrefHolder
     lateinit var homeVisited: BoolPref
+    lateinit var fastDownloads: BoolPref
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("vidgrab", Context.MODE_PRIVATE)
-        defaultHeight = IntPref(sp, "def_height", 720)
+        defaultHeight = IntPref(sp, "def_height", 0)
         defaultAudio = StringPref(sp, "def_audio", "mp3")
         maxParallel = IntPref(sp, "parallel", 2)
         wifiOnly = BoolPref(sp, "wifi_only", false)
@@ -51,6 +52,7 @@ object Prefs {
         watchClipboard = BoolPref(sp, "clipboard", true)
         lastEngineUpdate = LongPrefHolder(sp, "engine_update")
         homeVisited = BoolPref(sp, "home_visited", false)
+        fastDownloads = BoolPref(sp, "fast", true)
     }
 }
 

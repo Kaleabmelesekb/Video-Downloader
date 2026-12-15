@@ -16,6 +16,15 @@ object Parse {
     fun needsNoPlaylist(url: String): Boolean =
         url.contains("list=") && (url.contains("v=") || url.contains("youtu.be/"))
 
+    private val ytIdRe = Regex("""(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/)|youtu\.be/)([\w-]{11})""")
+
+    fun youtubeId(url: String): String? = ytIdRe.find(url)?.groupValues?.get(1)
+
+    /** A link that is only a playlist (no single video in it): it needs reading before it can be offered. */
+    fun looksLikePlaylist(url: String): Boolean =
+        (url.contains("list=") && !needsNoPlaylist(url)) || url.contains("/playlist") || url.contains("/sets/") ||
+            url.contains("/channel/") || url.contains("/@") || url.contains("/user/") || url.contains("/c/")
+
     /** Reads what the engine printed for [url] (a single video, or a flat playlist). */
     fun info(json: String, url: String): MediaInfo {
         val o = JSONObject(json)
@@ -31,11 +40,19 @@ object Parse {
                     u = "https://www.youtube.com/watch?v=$id"
                 }
                 if (!u.startsWith("http")) continue
-                val thumb = str(e, "thumbnail").ifBlank {
+                var thumb = str(e, "thumbnail").ifBlank {
                     val t = e.optJSONArray("thumbnails")
                     if (t != null && t.length() > 0) str(t.optJSONObject(t.length() - 1) ?: JSONObject(), "url") else ""
                 }
-                entries.add(Entry(str(e, "title").ifBlank { u }, u, thumb.ifBlank { null }, num(e, "duration").toInt()))
+                // YouTube's small picture is quick to load and always there.
+                val yt = youtubeId(u)
+                if (yt != null) thumb = "https://i.ytimg.com/vi/$yt/mqdefault.jpg"
+                entries.add(
+                    Entry(
+                        str(e, "title").ifBlank { u }, u, thumb.ifBlank { null }, num(e, "duration").toInt(),
+                        uploader = str(e, "channel").ifBlank { str(e, "uploader") }, views = num(e, "view_count"),
+                    ),
+                )
             }
             val first = entries.firstOrNull()
             return MediaInfo(
@@ -84,11 +101,18 @@ object Parse {
     }
 
     /** The options for downloading one item, as (option, argument) pairs; an argument of null means a plain switch. */
-    fun options(c: Choice, outTemplate: String, embedSubs: Boolean, singleItem: Boolean = true): List<Pair<String, String?>> {
+    fun options(
+        c: Choice, outTemplate: String, embedSubs: Boolean, singleItem: Boolean = true, fast: Boolean = false,
+    ): List<Pair<String, String?>> {
         val o = ArrayList<Pair<String, String?>>()
+        if (fast) {
+            // aria2 opens several connections to the same file, which is what makes a throttled site fast.
+            o.add("--downloader" to "libaria2c.so")
+            o.add("--external-downloader-args" to "aria2c:-c -j 4 -x 16 -s 16 -k 1M --file-allocation=none --summary-interval=1")
+        }
         if (singleItem) o.add("--no-playlist" to null)
         o.add("--no-mtime" to null)
-        o.add("--concurrent-fragments" to "4")
+        o.add("--concurrent-fragments" to "8")
         o.add("--retries" to "10")
         o.add("--fragment-retries" to "10")
         o.add("--socket-timeout" to "30")
@@ -120,13 +144,29 @@ object Parse {
         return o
     }
 
-    class Progress(val total: String, val speed: String)
+    class Progress(val total: String, val speed: String, val percent: Float = -1f, val etaSec: Long = -1)
 
     private val totalRe = Regex("""\[download]\s+[\d.]+%\s+of\s+~?\s*(\S+)""")
     private val speedRe = Regex("""\bat\s+(\d\S*/s)""")
+    private val ariaRe = Regex("""\[#\w+\s+\S+/(\S+?)\((\d+)%\).*?DL:(\S+?)(?:\s+ETA:(\S+?))?]""")
+    private val etaPart = Regex("""(\d+)([hms])""")
 
-    /** Reads the total size and speed out of one of the engine's progress lines, or null for any other line. */
+    private fun etaSeconds(s: String?): Long {
+        if (s.isNullOrEmpty()) return -1
+        var total = 0L
+        for (m in etaPart.findAll(s)) {
+            val n = m.groupValues[1].toLong()
+            total += when (m.groupValues[2]) { "h" -> n * 3600; "m" -> n * 60; else -> n }
+        }
+        return total
+    }
+
+    /** Reads the total size and speed out of one of the engine's progress lines (its own or aria2's), or null. */
     fun progress(line: String): Progress? {
+        val a = ariaRe.find(line)
+        if (a != null) {
+            return Progress(a.groupValues[1], a.groupValues[3] + "/s", a.groupValues[2].toFloat(), etaSeconds(a.groupValues[4]))
+        }
         val t = totalRe.find(line) ?: return null
         val s = speedRe.find(line)
         return Progress(t.groupValues[1], s?.groupValues?.get(1) ?: "")

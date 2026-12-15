@@ -33,7 +33,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -109,23 +108,59 @@ fun AnalyzeSheet(vm: AppVm) {
                 }
                 Spacer(Modifier.height(24.dp))
             }
-            is AnalyzeState.Ready -> ReadyContent(vm, st.info)
+            is AnalyzeState.Ready -> ReadyContent(vm, st.info, st.note)
             AnalyzeState.Idle -> Unit
         }
     }
 }
 
+private val audioChoices = listOf(
+    Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 320),
+    Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 192),
+    Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 128),
+    Choice(Kind.Audio, audioFormat = "m4a"),
+    Choice(Kind.Audio, audioFormat = "opus"),
+    Choice(Kind.Audio, audioFormat = "best"),
+)
+
+/** The heights offered while the link has not been read yet; the download takes the best one at or below the pick. */
+private val guessHeights = listOf(1080, 720, 480, 360, 240)
+
+private fun audioNote(c: Choice) = when (c.audioFormat) {
+    "mp3" -> "Plays everywhere"
+    "m4a" -> "AAC, small and clear"
+    "opus" -> "Best quality for its size"
+    else -> "No conversion, fastest"
+}
+
+private fun audioSizeGuess(c: Choice, info: MediaInfo): Long = when {
+    c.audioFormat == "mp3" && c.audioKbps > 0 && info.durationSec > 0 -> c.audioKbps * 125L * info.durationSec
+    c.audioFormat == "mp3" -> 0L
+    else -> info.audioSize
+}
+
+private fun heightTag(h: Int) = when {
+    h >= 4320 -> "8K"
+    h >= 2160 -> "4K"
+    h >= 1440 -> "2K"
+    h >= 1080 -> "Full HD"
+    h >= 720 -> "HD"
+    else -> ""
+}
+
 @Composable
-private fun ReadyContent(vm: AppVm, info: MediaInfo) {
-    var mode by remember { mutableIntStateOf(0) } // 0 video, 1 audio
-    val videoHeights = remember(info) { listOf(0) + info.heights }
-    var videoSel by remember(info) {
-        val want = Prefs.defaultHeight.v
-        val idx = if (want == 0 || info.heights.isEmpty()) 0 else (info.heights.indexOfFirst { it <= want }.takeIf { it >= 0 } ?: (info.heights.size - 1)) + 1
-        mutableIntStateOf(idx)
+private fun ReadyContent(vm: AppVm, info: MediaInfo, note: String?) {
+    // The pick is kept as a choice, not a row number, so it survives the list changing when the link has been read.
+    var sel by remember(info.url) {
+        mutableStateOf(Choice(Kind.Video, height = Prefs.defaultHeight.v))
     }
-    var audioSel by remember { mutableIntStateOf(when (Prefs.defaultAudio.v) { "m4a" -> 3; "opus" -> 4; "best" -> 5; else -> 1 }) }
-    val picked = remember(info) { info.entries.map { true }.toMutableStateList() }
+    val heights = if (info.exact) info.heights else guessHeights
+    // A link with sound only (a song, a podcast) has no picture to choose.
+    val audioOnly = info.exact && info.heights.isEmpty() && !info.isPlaylist && info.sizeByHeight.isEmpty() && info.audioSize > 0
+    val choice = if (audioOnly && sel.kind == Kind.Video) audioChoices[1] else if (sel.kind == Kind.Video && sel.height != 0 && info.exact && info.heights.isNotEmpty() && sel.height !in info.heights) {
+        Choice(Kind.Video, height = info.heights.firstOrNull { it <= sel.height } ?: info.heights.last())
+    } else sel
+    val picked = remember(info.url, info.entries.size) { info.entries.map { true }.toMutableStateList() }
     val chosenEntries = info.entries.filterIndexed { i, _ -> picked.getOrNull(i) == true }
 
     Column(Modifier.fillMaxWidth().widthIn(max = 720.dp).padding(horizontal = 20.dp)) {
@@ -145,10 +180,16 @@ private fun ReadyContent(vm: AppVm, info: MediaInfo) {
                 if (info.isPlaylist) Text("Playlist · ${info.entries.size} items", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("Video") })
-            FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Audio") })
+        if (!info.exact && note == null) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                Text("  Checking the exact qualities…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (note != null) {
+            Spacer(Modifier.height(8.dp))
+            Text("Couldn't check this link: $note You can still try the download.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         Spacer(Modifier.height(4.dp))
 
@@ -172,28 +213,40 @@ private fun ReadyContent(vm: AppVm, info: MediaInfo) {
                         if (d.isNotEmpty()) Text(d, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
-                item { Spacer(Modifier.height(8.dp)); Text("Quality for all", style = MaterialTheme.typography.labelLarge) }
+                item { Spacer(Modifier.height(8.dp)) }
             }
-            if (mode == 0) {
-                items(videoHeights.size) { i ->
-                    val h = videoHeights[i]
-                    val size = if (h == 0) info.sizeByHeight[info.heights.firstOrNull() ?: 0] ?: 0L else info.sizeByHeight[h] ?: 0L
+            if (!audioOnly) {
+                item { SectionTitle("Video") }
+                // The best the link has comes first and is picked unless a lower one is chosen.
+                item {
+                    val top = heights.firstOrNull() ?: 0
+                    val size = if (info.isPlaylist) 0L else info.sizeByHeight[top] ?: 0L
                     OptionRow(
-                        selected = videoSel == i,
-                        title = if (h == 0) "Best available" else "${h}p",
-                        note = if (h == 0) "Highest quality this link has" else heightTag(h),
-                        trailing = if (info.isPlaylist) "" else formatSize(size),
-                    ) { videoSel = i }
+                        selected = choice.kind == Kind.Video && choice.height == 0,
+                        quality = "Best", tag = if (info.exact && top > 0) "${top}P ${heightTag(top)}".trim() else "highest",
+                        format = "MP4", size = size,
+                    ) { sel = Choice(Kind.Video, 0) }
                 }
-            } else {
-                items(audioChoices.size) { i ->
-                    val c = audioChoices[i]
-                    OptionRow(selected = audioSel == i, title = c.label, note = audioNote(c), trailing = "") { audioSel = i }
+                items(heights.size) { i ->
+                    val h = heights[i]
+                    OptionRow(
+                        selected = choice.kind == Kind.Video && choice.height == h,
+                        quality = "${h}P", tag = heightTag(h), format = "MP4",
+                        size = if (info.isPlaylist) 0L else info.sizeByHeight[h] ?: 0L,
+                    ) { sel = Choice(Kind.Video, h) }
                 }
+            }
+            item { SectionTitle("Music") }
+            items(audioChoices.size) { i ->
+                val c = audioChoices[i]
+                OptionRow(
+                    selected = choice == c, quality = c.label.removePrefix("MP3 ").ifEmpty { c.label },
+                    tag = "", format = when (c.audioFormat) { "best" -> "Original"; else -> c.audioFormat.uppercase() },
+                    size = if (info.isPlaylist) 0L else audioSizeGuess(c, info), note = audioNote(c),
+                ) { sel = c }
             }
         }
         Spacer(Modifier.height(8.dp))
-        val choice = if (mode == 0) Choice(Kind.Video, height = videoHeights[videoSel]) else audioChoices[audioSel]
         Button(
             onClick = { if (info.isPlaylist) vm.downloadEntries(info, chosenEntries, choice) else vm.download(info, choice) },
             enabled = !info.isPlaylist || chosenEntries.isNotEmpty(),
@@ -210,16 +263,29 @@ private fun ReadyContent(vm: AppVm, info: MediaInfo) {
 private fun Modifier.width96() = this.then(Modifier.widthIn(min = 96.dp, max = 96.dp))
 
 @Composable
-private fun OptionRow(selected: Boolean, title: String, note: String, trailing: String, onClick: () -> Unit) {
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+}
+
+/** One row of the list: the quality, what kind of file it makes, and about how big it is. */
+@Composable
+private fun OptionRow(selected: Boolean, quality: String, tag: String, format: String, size: Long, note: String = "", onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = onClick)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Text(
+                if (tag.isNotEmpty()) "$quality  $tag" else quality,
+                style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (trailing.isNotEmpty()) Text("~$trailing", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(format, Modifier.widthIn(min = 64.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (size > 0) "~" + formatSize(size) else "", Modifier.widthIn(min = 76.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

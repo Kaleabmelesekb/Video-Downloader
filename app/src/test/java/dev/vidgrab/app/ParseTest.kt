@@ -124,4 +124,40 @@ class ParseTest {
         assertEquals("a_b_c", Parse.safeName("a/b:c"))
         assertEquals("download", Parse.safeName("   "))
     }
+
+    @Test
+    fun ariaProgressLine() {
+        val p = Parse.progress("[#a1b2c3 12MiB/48MiB(25%) CN:16 DL:3.1MiB ETA:1m12s]")
+        assertNotNull(p)
+        assertEquals("48MiB", p!!.total)
+        assertEquals("3.1MiB/s", p.speed)
+        assertEquals(25f, p.percent, 0.01f)
+        assertEquals(72L, p.etaSec)
+        assertEquals(9L, Parse.progress("[#a1 1MiB/2MiB(50%) CN:4 DL:100KiB ETA:9s]")!!.etaSec)
+        assertEquals(3720L, Parse.progress("[#a1 1GiB/2GiB(50%) CN:4 DL:1MiB ETA:1h2m]")!!.etaSec)
+    }
+
+    @Test
+    fun fastOptionsUseAria() {
+        val on = Parse.options(Choice(Kind.Video, 0), "/d/x", false, fast = true).toMap()
+        assertEquals("libaria2c.so", on["--downloader"])
+        assertFalse(Parse.options(Choice(Kind.Video, 0), "/d/x", false).toMap().containsKey("--downloader"))
+    }
+
+    @Test
+    fun playlistLinks() {
+        assertTrue(Parse.looksLikePlaylist("https://www.youtube.com/playlist?list=PL1"))
+        assertTrue(Parse.looksLikePlaylist("https://www.youtube.com/@someone"))
+        assertFalse(Parse.looksLikePlaylist("https://www.youtube.com/watch?v=abcdefghijk&list=PL1"))
+        assertFalse(Parse.looksLikePlaylist("https://vimeo.com/123"))
+    }
+
+    @Test
+    fun searchResultsKeepChannelViewsAndPicture() {
+        val json = """{"_type":"playlist","entries":[{"id":"abcdefghijk","title":"T","url":"https://www.youtube.com/watch?v=abcdefghijk","channel":"Chan","view_count":1234,"duration":90}]}"""
+        val e = Parse.info(json, "q").entries.single()
+        assertEquals("Chan", e.uploader)
+        assertEquals(1234L, e.views)
+        assertEquals("https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg", e.thumbnail)
+    }
 }

@@ -76,6 +76,13 @@ object Downloads {
         pump()
     }
 
+    /** Fills in the real title and picture of downloads that were started before the link had been read. */
+    fun updateMeta(url: String, stubTitle: String, title: String, thumbnail: String?) {
+        if (_tasks.value.none { it.url == url && it.title == stubTitle }) return
+        _tasks.update { list -> list.map { if (it.url == url && it.title == stubTitle) it.copy(title = title.ifBlank { it.title }, thumbnail = thumbnail ?: it.thumbnail) else it } }
+        persist()
+    }
+
     fun pause(id: String) {
         stopping[id] = Status.Paused
         if (jobs.containsKey(id)) Engine.cancel(id) else change(id) { it.copy(status = Status.Paused, speed = "", etaSec = -1) }
@@ -157,7 +164,7 @@ object Downloads {
         var lastUi = 0L
         jobs[task.id] = scope.launch {
             try {
-                val file = Engine.download(task.url, task.choice, dirFor(task.id), task.id, Prefs.embedSubs.v) { p, eta, line ->
+                val file = Engine.download(task.url, task.choice, dirFor(task.id), task.id, Prefs.embedSubs.v, Prefs.fastDownloads.v) { p, eta, line ->
                     val phase = Parse.phase(line)
                     val prog = Parse.progress(line)
                     val now = System.currentTimeMillis()
@@ -165,9 +172,11 @@ object Downloads {
                         change(task.id, false) { it.copy(phase = phase, speed = "", etaSec = -1) }
                     } else if (now - lastUi > 400 && (prog != null || p > 0f)) {
                         lastUi = now
+                        val pct = if (p >= 0f) p else prog?.percent ?: -1f
+                        val left = if (prog != null && prog.etaSec >= 0) prog.etaSec else eta
                         change(task.id, false) {
                             it.copy(
-                                progress = if (p >= 0f) (p / 100f).coerceIn(0f, 1f) else it.progress, etaSec = eta,
+                                progress = if (pct >= 0f) (pct / 100f).coerceIn(0f, 1f) else it.progress, etaSec = left,
                                 speed = prog?.speed ?: it.speed, totalText = prog?.total ?: it.totalText, phase = "",
                             )
                         }

@@ -5,7 +5,10 @@ enum class Kind { Video, Audio }
 enum class Status { Queued, Running, Paused, Done, Failed, Canceled }
 
 /** One entry of a playlist, before it is downloaded. */
-data class Entry(val title: String, val url: String, val thumbnail: String?, val durationSec: Int)
+data class Entry(
+    val title: String, val url: String, val thumbnail: String?, val durationSec: Int,
+    val uploader: String = "", val views: Long = 0,
+)
 
 /** What a link turned out to be: one video or sound, or a playlist of them. */
 data class MediaInfo(
@@ -21,6 +24,8 @@ data class MediaInfo(
     val sizeByHeight: Map<Int, Long>,
     val audioSize: Long,
     val entries: List<Entry>,
+    /** False while this is only a guess made from the link, before the engine has looked at it. */
+    val exact: Boolean = true,
 ) {
     val isPlaylist: Boolean get() = entries.isNotEmpty()
 }

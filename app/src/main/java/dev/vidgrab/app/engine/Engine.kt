@@ -2,15 +2,21 @@ package dev.vidgrab.app.engine
 
 import android.app.Application
 import android.content.Context
+import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import dev.vidgrab.app.data.Choice
+import dev.vidgrab.app.data.Entry
 import dev.vidgrab.app.data.MediaInfo
 import dev.vidgrab.app.data.Prefs
 import java.io.File
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -21,6 +27,10 @@ object Engine {
     val ready = MutableStateFlow(false)
     val failure = MutableStateFlow<String?>(null)
     val version = MutableStateFlow<String?>(null)
+    @Volatile private var aria = true
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cache = HashMap<String, Pair<Long, MediaInfo>>()
+    private val inflight = HashMap<String, Deferred<MediaInfo>>()
 
     fun init(app: Application) {
         // Unpacking the engine takes a few seconds the first time, so it is done off the main thread.
@@ -28,6 +38,7 @@ object Engine {
             try {
                 YoutubeDL.getInstance().init(app)
                 FFmpeg.getInstance().init(app)
+                try { Aria2c.getInstance().init(app) } catch (_: Throwable) { aria = false }
                 version.value = try { YoutubeDL.version(app) } catch (_: Throwable) { null }
                 ready.value = true
                 maybeUpdate(app)
@@ -67,20 +78,67 @@ object Engine {
         failure.value?.let { throw IllegalStateException("The download engine could not start: $it") }
     }
 
-    /** Finds out what a link is: how long, what qualities, or what a playlist holds. */
-    suspend fun analyze(url: String): MediaInfo = withContext(Dispatchers.IO) {
+    /**
+     * Finds out what a link is: how long, what qualities, or what a playlist holds. Answers seen in the last half hour
+     * come back at once, and asking twice for the same link while it is being read shares the one reading.
+     */
+    suspend fun analyze(url: String): MediaInfo {
+        synchronized(this) {
+            cache[url]?.let { (at, info) -> if (System.currentTimeMillis() - at < 30 * 60_000L) return info }
+        }
+        val job = synchronized(this) {
+            inflight.getOrPut(url) {
+                scope.async {
+                    try {
+                        val info = read(url)
+                        synchronized(this@Engine) { cache[url] = System.currentTimeMillis() to info }
+                        info
+                    } finally {
+                        synchronized(this@Engine) { inflight.remove(url) }
+                    }
+                }
+            }
+        }
+        return job.await()
+    }
+
+    /** What was read for [url] recently, if anything. */
+    fun cachedInfo(url: String): MediaInfo? = synchronized(this) {
+        cache[url]?.takeIf { System.currentTimeMillis() - it.first < 30 * 60_000L }?.second
+    }
+
+    private suspend fun read(url: String): MediaInfo {
         awaitReady()
         val req = YoutubeDLRequest(url)
         req.addOption("-J")
         req.addOption("--flat-playlist")
         req.addOption("--no-warnings")
-        req.addOption("--socket-timeout", "20")
+        req.addOption("--socket-timeout", "15")
+        req.addOption("--extractor-args", "youtube:skip=translated_subs")
         if (Parse.needsNoPlaylist(url)) req.addOption("--no-playlist")
         try {
-            val resp = withTimeout(120_000) { YoutubeDL.getInstance().execute(req) }
-            Parse.info(resp.out, url)
+            val resp = withTimeout(90_000) { YoutubeDL.getInstance().execute(req) }
+            return Parse.info(resp.out, url)
         } catch (t: kotlinx.coroutines.TimeoutCancellationException) {
             throw IllegalStateException("The site took too long to answer.")
+        } catch (t: Throwable) {
+            throw IllegalStateException(Parse.friendlyError(t.message))
+        }
+    }
+
+    /** Searches YouTube from inside the app: [count] results with picture, length, channel and views. */
+    suspend fun search(query: String, count: Int): List<Entry> = withContext(Dispatchers.IO) {
+        awaitReady()
+        val req = YoutubeDLRequest("ytsearch$count:$query")
+        req.addOption("-J")
+        req.addOption("--flat-playlist")
+        req.addOption("--no-warnings")
+        req.addOption("--socket-timeout", "15")
+        try {
+            val resp = withTimeout(60_000) { YoutubeDL.getInstance().execute(req) }
+            Parse.info(resp.out, query).entries
+        } catch (t: kotlinx.coroutines.TimeoutCancellationException) {
+            throw IllegalStateException("The search took too long.")
         } catch (t: Throwable) {
             throw IllegalStateException(Parse.friendlyError(t.message))
         }
@@ -91,13 +149,13 @@ object Engine {
      * already downloaded is kept in [dir], so running it again carries on where it stopped.
      */
     suspend fun download(
-        url: String, choice: Choice, dir: File, processId: String, embedSubs: Boolean,
+        url: String, choice: Choice, dir: File, processId: String, embedSubs: Boolean, fast: Boolean,
         onLine: (progress: Float, etaSec: Long, line: String) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         awaitReady()
         dir.mkdirs()
         val req = YoutubeDLRequest(url)
-        for ((opt, arg) in Parse.options(choice, File(dir, "%(title)s.%(ext)s").absolutePath, embedSubs)) {
+        for ((opt, arg) in Parse.options(choice, File(dir, "%(title)s.%(ext)s").absolutePath, embedSubs, fast = fast && aria)) {
             if (arg == null) req.addOption(opt) else req.addOption(opt, arg)
         }
         YoutubeDL.getInstance().execute(req, processId) { p, eta, line -> onLine(p, eta, line) }

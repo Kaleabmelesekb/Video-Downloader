@@ -2,6 +2,8 @@ package dev.vidgrab.app
 
 import android.app.Application
 import dev.vidgrab.app.data.Downloads
+import dev.vidgrab.app.data.Feed
+import dev.vidgrab.app.data.History
 import dev.vidgrab.app.data.Prefs
 import dev.vidgrab.app.engine.Engine
 
@@ -10,6 +12,8 @@ class VidgrabApp : Application() {
         super.onCreate()
         Prefs.init(this)
         Downloads.init(this)
+        History.init(this)
+        Feed.init(this)
         Engine.init(this)
     }
 }
