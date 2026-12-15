@@ -238,14 +238,15 @@ object Parse {
         }
         val http = all.filter { it.proto.startsWith("http") && !it.proto.contains("m3u8") && !it.proto.contains("dash") }
         val ok = { f: Fmt -> f.h <= maxHeight }
-        http.filter { it.v != "none" && it.a != "none" && ok(it) }
+        val ready = http.filter { it.v != "none" && it.a != "none" && ok(it) }
             .maxWithOrNull(compareBy<Fmt> { it.h }.thenBy { if (it.ext == "mp4") 1 else 0 })
-            ?.let { return StreamSpec(it.url, null, it.headers) }
         val video = http.filter { it.v != "none" && it.a == "none" && it.h > 0 && ok(it) }
             .maxWithOrNull(compareBy<Fmt> { it.h }.thenBy { if (it.ext == "mp4") 1 else 0 })
         val audio = http.filter { it.v == "none" && it.a != "none" }
             .maxWithOrNull(compareBy<Fmt> { if (it.ext == "m4a") 1 else 0 }.thenBy { it.abr })
-        if (video != null && audio != null) return StreamSpec(video.url, audio.url, video.headers)
+        // A picture and sound joined can be sharper than the ready-made file; use them only when they are.
+        if (video != null && audio != null && (ready == null || video.h > ready.h)) return StreamSpec(video.url, audio.url, video.headers)
+        if (ready != null) return StreamSpec(ready.url, null, ready.headers)
         all.filter { it.proto.contains("m3u8") && it.v != "none" && it.a != "none" && ok(it) }.maxByOrNull { it.h }
             ?.let { return StreamSpec(it.url, null, it.headers) }
         val top = str(o, "url")
