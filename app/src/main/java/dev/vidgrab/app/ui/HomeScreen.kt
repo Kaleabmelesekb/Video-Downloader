@@ -222,7 +222,7 @@ fun HomeScreen(vm: AppVm) {
                 }
             }
         } else {
-            items(feed.items, key = { it.url }) { e -> VideoCard(e, onClick = { vm.openDetail(e) }, onDownload = { vm.quickDownload(e) }) }
+            items(feed.items, key = { it.url }) { e -> VideoCard(e, onClick = { vm.openDetail(e) }, onDownload = { vm.analyze(e.url, e) }) }
             if (feed.loading) item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
             }

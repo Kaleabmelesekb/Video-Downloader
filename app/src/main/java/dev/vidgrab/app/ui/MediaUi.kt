@@ -1,7 +1,12 @@
 package dev.vidgrab.app.ui
 
 import androidx.annotation.OptIn
+import android.annotation.SuppressLint
 import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.view.SurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -219,4 +224,38 @@ fun FilePlayer(t: Task, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {}.windowInsetsPadding(WindowInsets.systemBars)) {
         MediaSurface(spec, Modifier.fillMaxWidth().weight(1f), onClose = onClose)
     }
+}
+
+/** YouTube's own player for a preview: it starts at once, with no waiting for the link to be read. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun YoutubeEmbed(videoId: String, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val web = remember(videoId) {
+        WebView(ctx).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                // Stay on the player: a tap on a link inside it must not take the preview somewhere else.
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = !request.url.toString().contains("/embed/")
+            }
+            loadUrl(
+                "https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&fs=0&modestbranding=1",
+                mapOf("Referer" to "https://www.youtube.com/"),
+            )
+        }
+    }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, web) {
+        val o = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_PAUSE) web.onPause()
+            if (e == Lifecycle.Event.ON_RESUME) web.onResume()
+        }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o); web.destroy() }
+    }
+    AndroidView(factory = { web }, modifier = modifier.background(Color.Black))
 }

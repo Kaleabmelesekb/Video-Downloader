@@ -52,7 +52,10 @@ fun DetailScreen(vm: AppVm) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             val spec = st?.spec
-            if (spec != null) {
+            val yt = dev.vidgrab.app.engine.Parse.youtubeId(e.url)
+            if (yt != null) {
+                YoutubeEmbed(yt, Modifier.fillMaxSize())
+            } else if (spec != null) {
                 val play = remember(spec, e.url) { PlaySpec(spec.url, spec.audioUrl, spec.headers, e.title) }
                 MediaSurface(play, Modifier.fillMaxSize())
             } else {
@@ -80,7 +83,7 @@ fun DetailScreen(vm: AppVm) {
                             Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
                             Text("  Download")
                         }
-                        FilledTonalButton(onClick = { vm.quickDownload(e, audio = true) }) { Text("MP3") }
+                        FilledTonalButton(onClick = { vm.analyze(e.url, e, audio = true) }) { Text("MP3") }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -90,7 +93,7 @@ fun DetailScreen(vm: AppVm) {
                     if (rel.error != null && rel.items.isEmpty()) Text(rel.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            items(rel.items, key = { it.url }) { r -> RelatedRow(r, onClick = { vm.openDetail(r) }, onDownload = { vm.quickDownload(r) }) }
+            items(rel.items, key = { it.url }) { r -> RelatedRow(r, onClick = { vm.openDetail(r) }, onDownload = { vm.analyze(r.url, r) }) }
         }
     }
 }

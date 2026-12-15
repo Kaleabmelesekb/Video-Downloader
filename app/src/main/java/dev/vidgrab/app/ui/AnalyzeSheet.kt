@@ -126,7 +126,7 @@ private fun heightTag(h: Int) = when {
 private fun ReadyContent(vm: AppVm, info: MediaInfo, note: String?) {
     // The pick is kept as a choice, not a row number, so it survives the list changing when the link has been read.
     var sel by remember(info.url) {
-        mutableStateOf(Choice(Kind.Video, height = Prefs.defaultHeight.v))
+        mutableStateOf(if (vm.startAudio) audioChoices[1] else Choice(Kind.Video, height = Prefs.defaultHeight.v))
     }
     val heights = if (info.exact) info.heights else guessHeights
     // A link with sound only (a song, a podcast) has no picture to choose.

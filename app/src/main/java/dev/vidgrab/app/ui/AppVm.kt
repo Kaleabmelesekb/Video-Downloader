@@ -70,8 +70,13 @@ class AppVm : ViewModel() {
      * [hint]'s title and picture if known) while the engine reads the real details in the background, so nobody
      * waits to start a download.
      */
-    fun analyze(raw: String, hint: Entry? = null) {
+    /** True when the sheet should start on the Music choices (the MP3 button). */
+    var startAudio by mutableStateOf(false)
+        private set
+
+    fun analyze(raw: String, hint: Entry? = null, audio: Boolean = false) {
         val url = Links.normalise(raw)
+        startAudio = audio
         job?.cancel()
         Engine.cachedInfo(url)?.let { analyze = AnalyzeState.Ready(it); return }
         analyze = if (Parse.looksLikePlaylist(url)) AnalyzeState.Loading(url) else AnalyzeState.Ready(stub(url, hint))
