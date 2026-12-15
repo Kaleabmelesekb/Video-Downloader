@@ -51,32 +51,6 @@ import dev.vidgrab.app.data.Kind
 import dev.vidgrab.app.data.MediaInfo
 import dev.vidgrab.app.data.Prefs
 
-private val audioChoices = listOf(
-    Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 320),
-    Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 192),
-    Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 128),
-    Choice(Kind.Audio, audioFormat = "m4a"),
-    Choice(Kind.Audio, audioFormat = "opus"),
-    Choice(Kind.Audio, audioFormat = "best"),
-)
-
-private fun audioNote(c: Choice) = when (c.audioFormat) {
-    "mp3" -> "Plays everywhere"
-    "m4a" -> "AAC, small and clear"
-    "opus" -> "Best quality for its size"
-    else -> "No conversion, fastest"
-}
-
-private fun heightTag(h: Int) = when {
-    h >= 4320 -> "8K"
-    h >= 2160 -> "4K"
-    h >= 1440 -> "2K"
-    h >= 1080 -> "Full HD"
-    h >= 720 -> "HD"
-    else -> ""
-}
-
-/** The sheet that opens for a link: what it is, then which quality or format to download. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnalyzeSheet(vm: AppVm) {
