@@ -15,7 +15,6 @@ object Feed {
         dir = File(app.cacheDir, "feed").also { it.mkdirs() }
     }
 
-    private val year get() = Calendar.getInstance().get(Calendar.YEAR)
 
     /** YouTube's filter codes: most viewed this week, and newest uploaded today. */
     private const val POPULAR_WEEK = "CAMSBAgDEAE="
