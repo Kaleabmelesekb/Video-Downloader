@@ -14,6 +14,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        resourceConfigurations += listOf("en")
     }
 
     // One APK per kind of phone: the engine's native code is most of the size, and each phone needs only its own.
@@ -52,9 +53,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    androidResources {
-        localeFilters += listOf("en")
     }
     kotlinOptions {
         jvmTarget = "17"
