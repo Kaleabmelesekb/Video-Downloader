@@ -77,18 +77,21 @@ class ChunkedDataSource(private val inner: DataSource, private val chunkSize: Lo
 
 /** The player's usual way of building sources, plus one made of a picture and a sound given as "vgmerge://stream?v=...&a=...". */
 @OptIn(UnstableApi::class)
-class MergeAwareFactory(dataSource: DataSource.Factory, extractors: androidx.media3.extractor.ExtractorsFactory) :
-    androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSource, extractors) {
+class MergeAwareFactory private constructor(private val base: androidx.media3.exoplayer.source.DefaultMediaSourceFactory) :
+    androidx.media3.exoplayer.source.MediaSource.Factory by base {
+    constructor(dataSource: DataSource.Factory, extractors: androidx.media3.extractor.ExtractorsFactory) :
+        this(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSource, extractors))
+
     override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
         val u = mediaItem.localConfiguration?.uri
         if (u != null && u.scheme == "vgmerge") {
             val v = u.getQueryParameter("v").orEmpty()
             val a = u.getQueryParameter("a").orEmpty()
             return androidx.media3.exoplayer.source.MergingMediaSource(
-                super.createMediaSource(mediaItem.buildUpon().setUri(v).build()),
-                super.createMediaSource(androidx.media3.common.MediaItem.fromUri(a)),
+                base.createMediaSource(mediaItem.buildUpon().setUri(v).build()),
+                base.createMediaSource(androidx.media3.common.MediaItem.fromUri(a)),
             )
         }
-        return super.createMediaSource(mediaItem)
+        return base.createMediaSource(mediaItem)
     }
 }

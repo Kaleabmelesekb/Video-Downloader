@@ -422,7 +422,7 @@ fun VideoPlayerScreen(activity: VideoActivity) {
         androidx.compose.runtime.key(useTexture) {
         AndroidView(
             factory = { c ->
-                (if (useTexture) android.view.LayoutInflater.from(c).inflate(dev.vidgrab.app.sonara.R.layout.player_texture, null) as PlayerView else PlayerView(c)).apply {
+                (if (useTexture) android.view.LayoutInflater.from(c).inflate(dev.vidgrab.app.R.layout.player_texture, null) as PlayerView else PlayerView(c)).apply {
                     useController = false
                     this.player = PlayerHub.player
                     setKeepContentOnPlayerReset(true)
