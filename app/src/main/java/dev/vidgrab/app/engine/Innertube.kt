@@ -78,4 +78,39 @@ object Innertube {
         val token = Parse.commentToken(page) ?: return emptyList()
         return Parse.comments(post("next", JSONObject().put("continuation", token)))
     }
+
+    private const val VR_UA = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+
+    /**
+     * Asks YouTube directly, the way its VR app does, for everything the download engine would find out about a video,
+     * and answers in the engine's own format (so it can be used for the picker, the preview and the download).
+     * Takes under a second, where starting the engine's Python takes several. Throws if YouTube will not give addresses.
+     */
+    fun playerInfo(videoId: String): String {
+        val client = JSONObject().put("clientName", "ANDROID_VR").put("clientVersion", "1.60.19").put("deviceMake", "Oculus")
+            .put("deviceModel", "Quest 3").put("osName", "Android").put("osVersion", "12L").put("androidSdkVersion", 32)
+            .put("hl", "en").put("gl", "US").put("userAgent", VR_UA)
+        val body = JSONObject().put("context", JSONObject().put("client", client)).put("videoId", videoId)
+            .put("contentCheckOk", true).put("racyCheckOk", true)
+        val c = URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection() as HttpURLConnection
+        val text = try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 6000
+            c.readTimeout = 8000
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("User-Agent", VR_UA)
+            c.setRequestProperty("X-YouTube-Client-Name", "28")
+            c.setRequestProperty("X-YouTube-Client-Version", "1.60.19")
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
+            c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+        return Parse.infoFromPlayer(text, videoId, VR_UA)
+    }
+
+    /** The replies under one comment, from the code its [dev.vidgrab.app.data.Comment.replyToken] holds. */
+    fun replies(token: String): List<dev.vidgrab.app.data.Comment> = Parse.comments(post("next", JSONObject().put("continuation", token)))
 }

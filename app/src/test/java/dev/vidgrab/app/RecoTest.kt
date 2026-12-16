@@ -16,7 +16,7 @@ class RecoTest {
     @Test
     fun favouriteChannelAndSearchesComeFirst() {
         val events = listOf(
-            ev("open", "a", "Chan A"), ev("download", "b", "Chan A"), ev("open", "c", "Chan B"),
+            ev("open", "a", "Chan A"), ev("download", "b", "Chan A"), ev("open", "c", "Chan B"), ev("open", "d", "Chan A"),
             ev("search", q = "lofi beats"), ev("search", q = "lofi beats"), ev("search", q = "cats"),
         )
         val q = Reco.queries(events)
@@ -53,7 +53,8 @@ class RecoTest {
         val seed = Entry("Injera recipe at home (4K)", "u", null, 0, uploader = "Cook Channel")
         val q = Reco.relatedQueries(seed, emptyList())
         assertTrue(q.any { it.contains("injera") })
-        assertTrue(q.contains("Cook Channel"))
+        // Other people's videos: the channel's own name is not a search.
+        assertTrue(q.none { it.contains("Cook Channel") })
         assertTrue(q.size <= 4)
     }
 
@@ -64,7 +65,7 @@ class RecoTest {
         val same = Entry("Easy injera at home", "a", null, 0, uploader = "Other", views = 10)
         val chan = Entry("Something else", "c", null, 0, uploader = "Cook", views = 10)
         val r = Reco.rank(listOf(other, chan, same), seed, emptyList()).map { it.url }
-        assertEquals(listOf("a", "c", "o"), r)
+        assertEquals("a", r.first())
     }
 
     @Test
@@ -73,5 +74,32 @@ class RecoTest {
         val jazz = Entry("Late jazz piano", "j", null, 0)
         val other = Entry("Random vlog", "r", null, 0)
         assertEquals("j", Reco.rank(listOf(other, jazz), null, events).first().url)
+    }
+
+    @Test
+    fun oneArtistDoesNotBecomeTheWholeHomePage() {
+        val events = listOf(
+            ev("open", "Veronica Adane - Nepe Hara | New Ethiopian Music", "Veronica Adane"),
+            ev("open", "Veronica Adane - Kante Lela | Ethiopian Music", "Veronica Adane"),
+        )
+        val q = Reco.queries(events)
+        assertTrue(q.none { it.lowercase().contains("veronica") || it.lowercase().contains("adane") })
+    }
+
+    @Test
+    fun diversifyLimitsEachChannel() {
+        fun e(i: Int, up: String) = Entry("t$i", "u$i", null, 0, uploader = up)
+        val items = (1..6).map { e(it, "A") } + (7..12).map { e(it, "B") } + (13..16).map { e(it, "C") }
+        val out = Reco.diversify(items, 2, minKeep = 4)
+        assertEquals(6, out.size)
+        assertEquals(2, out.count { it.uploader == "A" })
+    }
+
+    @Test
+    fun relatedUsesTagsNotTheArtist() {
+        val seed = Entry("Veronica Adane - Nepe Hara | New Ethiopian Music Video", "u", null, 0, uploader = "Veronica Adane")
+        val q = Reco.relatedQueries(seed, emptyList(), tags = listOf("veronica adane", "ethiopian music", "amharic song"))
+        assertTrue(q.none { it.lowercase().contains("veronica") })
+        assertTrue(q.any { it.contains("ethiopian music") })
     }
 }

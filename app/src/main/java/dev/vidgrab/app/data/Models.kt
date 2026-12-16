@@ -13,7 +13,10 @@ data class Entry(
 )
 
 /** One comment under a video. */
-data class Comment(val author: String, val text: String, val time: String, val likes: String, val avatar: String?)
+data class Comment(
+    val author: String, val text: String, val time: String, val likes: String, val avatar: String?,
+    val id: String = "", val replyToken: String? = null, val replyCount: String = "",
+)
 
 /** What a link turned out to be: one video or sound, or a playlist of them. */
 data class MediaInfo(

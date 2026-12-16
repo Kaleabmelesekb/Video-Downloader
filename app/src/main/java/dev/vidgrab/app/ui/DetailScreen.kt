@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.CircleShape
@@ -101,6 +102,7 @@ fun DetailScreen(vm: AppVm) {
         val likeCount = remember(st?.spec, e.url) { Engine.rawJson(e.url)?.let { Parse.likeCount(it) } ?: 0L }
         val cs = vm.comments[e.url]
         var allComments by remember(e.url) { mutableStateOf(false) }
+        val openReplies = remember(e.url) { mutableStateListOf<String>() }
 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             item {
@@ -179,14 +181,21 @@ fun DetailScreen(vm: AppVm) {
                     val list = cs?.items.orEmpty()
                     if (list.isEmpty() && cs?.loading != true) Text(cs?.error ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                     (if (allComments) list else list.take(1)).forEach { c ->
-                        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Top) {
-                            Box(Modifier.size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)) {
-                                if (c.avatar != null) AsyncImage(c.avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            }
-                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(listOf(c.author, c.time).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(c.text, style = MaterialTheme.typography.bodyMedium, maxLines = if (allComments) 12 else 2, overflow = TextOverflow.Ellipsis)
-                                if (c.likes.isNotBlank()) Text("♥ ${c.likes}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        CommentRow(c, 30, if (allComments) 12 else 2)
+                        if (allComments && c.replyToken != null) {
+                            val open = openReplies.contains(c.replyToken)
+                            Text(
+                                (if (open) "Hide replies" else if (c.replyCount.isNotBlank()) "${c.replyCount} replies" else "Replies"),
+                                Modifier.padding(start = 40.dp, top = 4.dp).clip(RoundedCornerShape(12.dp)).clickable {
+                                    if (open) openReplies.remove(c.replyToken) else { openReplies.add(c.replyToken); vm.loadReplies(c) }
+                                }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                            )
+                            if (open) {
+                                val rs = vm.replies[c.replyToken]
+                                if (rs?.loading == true) CircularProgressIndicator(Modifier.padding(start = 48.dp, top = 6.dp).size(16.dp), strokeWidth = 2.dp)
+                                rs?.error?.let { Text(it, Modifier.padding(start = 48.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                rs?.items.orEmpty().forEach { r -> Box(Modifier.padding(start = 36.dp)) { CommentRow(r, 24, 12) } }
                             }
                         }
                     }
@@ -211,5 +220,19 @@ private fun Action(icon: ImageVector, label: String, accent: Boolean = false, on
     Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, label, Modifier.size(26.dp), tint = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
         Text(label, fontSize = 11.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+@Composable
+private fun CommentRow(c: dev.vidgrab.app.data.Comment, avatar: Int, lines: Int) {
+    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.size(avatar.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)) {
+            if (c.avatar != null) AsyncImage(c.avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(listOf(c.author, c.time).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.text, style = MaterialTheme.typography.bodyMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
+            if (c.likes.isNotBlank()) Text("♥ ${c.likes}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

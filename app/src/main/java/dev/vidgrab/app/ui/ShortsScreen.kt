@@ -68,6 +68,8 @@ import dev.vidgrab.app.sonara.player.PlayerHub
 @Composable
 fun ShortsScreen(vm: AppVm) {
     LaunchedEffect(Unit) { vm.loadShorts() }
+    // Get the first few ready while the list is still being drawn.
+    LaunchedEffect(vm.shorts.items.size) { vm.shorts.items.take(3).forEach { vm.prepareStream(it) } }
     DisposableEffect(Unit) {
         onDispose {
             if (PlayerHub.isReady() && PlayerHub.ui.value.isVideo) {
@@ -89,12 +91,12 @@ fun ShortsScreen(vm: AppVm) {
     }
     val pager = rememberPagerState { feed.items.size }
     VerticalPager(pager, Modifier.fillMaxSize().background(Color.Black), beyondViewportPageCount = 0) { page ->
-        ShortPage(vm, feed.items[page], active = pager.currentPage == page, next = feed.items.getOrNull(page + 1))
+        ShortPage(vm, feed.items[page], active = pager.currentPage == page, ahead = feed.items.drop(page + 1).take(3))
     }
 }
 
 @Composable
-private fun ShortPage(vm: AppVm, e: Entry, active: Boolean, next: Entry?) {
+private fun ShortPage(vm: AppVm, e: Entry, active: Boolean, ahead: List<Entry>) {
     val ctx = LocalContext.current
     val st = vm.streams[e.url]
     val spec = st?.spec
@@ -108,12 +110,17 @@ private fun ShortPage(vm: AppVm, e: Entry, active: Boolean, next: Entry?) {
     LaunchedEffect(active) {
         if (active) {
             vm.prepareStream(e)
-            next?.let { vm.prepareStream(it) }
+            ahead.forEach { vm.prepareStream(it) }
         }
     }
     LaunchedEffect(active, spec) {
-        val s = spec ?: return@LaunchedEffect
         if (!active) return@LaunchedEffect
+        // Silence the Short that was playing right away, before this one is ready.
+        if (PlayerHub.isReady()) {
+            PlayerHub.player.pause()
+            if (spec == null) PlayerHub.player.clearMediaItems()
+        }
+        val s = spec ?: return@LaunchedEffect
         StreamHeaders.headers = s.headers
         PlayerHub.init(ctx.applicationContext)
         val uri = if (s.audioUrl == null) android.net.Uri.parse(s.url)

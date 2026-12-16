@@ -223,7 +223,8 @@ class AppVm : ViewModel() {
                 val cat = categoryFor(key)
                 val personal = key == "foryou" && Reco.queries(events).isNotEmpty()
                 val queries = when {
-                    key == "foryou" -> Reco.queries(events).ifEmpty { Feed.trending.queries }
+                    // What the person likes, plus a few things they have not seen, so the page is never one artist.
+                    key == "foryou" -> Reco.queries(events, 3) + Feed.trending.queries.shuffled().take(if (personal) 3 else 5)
                     else -> cat?.queries.orEmpty()
                 }
                 val params = if (key == "foryou") (if (personal) null else Feed.trending.params) else cat?.params
@@ -231,7 +232,7 @@ class AppVm : ViewModel() {
                 val lists = queries.map { q -> async { try { Engine.search(q, per, params) } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() } } }.awaitAll()
                 val have = Downloads.tasks.value.filter { it.status == Status.Done }.map { it.url }.toSet()
                 val mixed = Reco.mix(lists, exclude = if (key == "foryou") have else emptySet())
-                val items = if (personal) Reco.rank(mixed, null, events) else mixed
+                val items = Reco.diversify(if (personal) Reco.rank(mixed, null, events) else mixed, if (key == "foryou") 2 else 3)
                 if (items.isNotEmpty()) {
                     Feed.store(key, items)
                     feeds[key] = FeedState(items = items)
@@ -277,10 +278,14 @@ class AppVm : ViewModel() {
             related[e.url] = FeedState(loading = true)
             viewModelScope.launch {
                 val events = History.events()
-                val lists = Reco.relatedQueries(e, events).map { q ->
+                val tags = try {
+                    Engine.analyze(e.url)
+                    Engine.rawJson(e.url)?.let { Parse.tags(it) }.orEmpty()
+                } catch (c: CancellationException) { throw c } catch (_: Throwable) { emptyList() }
+                val lists = Reco.relatedQueries(e, events, tags).map { q ->
                     async { try { Engine.search(q, 14) } catch (c: CancellationException) { throw c } catch (_: Throwable) { emptyList() } }
                 }.awaitAll()
-                val items = Reco.rank(Reco.mix(lists, exclude = setOf(e.url)), e, events).take(30)
+                val items = Reco.diversify(Reco.rank(Reco.mix(lists, exclude = setOf(e.url)), e, events), 2).take(30)
                 related[e.url] = if (items.isEmpty()) FeedState(error = "No suggestions right now.") else FeedState(items = items)
             }
         }
@@ -336,6 +341,25 @@ class AppVm : ViewModel() {
                 throw c
             } catch (_: Throwable) {
                 CommentsState(error = "Couldn't load comments.")
+            }
+        }
+    }
+
+    /** Replies, by the code that asks for them. */
+    val replies = mutableStateMapOf<String, CommentsState>()
+
+    fun loadReplies(c: dev.vidgrab.app.data.Comment) {
+        val t = c.replyToken ?: return
+        if (replies[t] != null) return
+        replies[t] = CommentsState(loading = true)
+        viewModelScope.launch {
+            replies[t] = try {
+                val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.vidgrab.app.engine.Innertube.replies(t) }
+                if (list.isEmpty()) CommentsState(error = "No replies to show.") else CommentsState(items = list)
+            } catch (x: CancellationException) {
+                throw x
+            } catch (_: Throwable) {
+                CommentsState(error = "Couldn't load replies.")
             }
         }
     }

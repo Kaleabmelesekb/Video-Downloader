@@ -273,4 +273,26 @@ class ParseTest {
         assertFalse(Parse.hasSubtitles("""{"subtitles":{}}"""))
         assertEquals(1500L, Parse.likeCount("""{"like_count":1500}"""))
     }
+
+    @Test
+    fun commentsKeepTheirReplyCode() {
+        val json = """{"onResponseReceivedEndpoints":[{"items":[{"commentThreadRenderer":{"commentViewModel":{"commentViewModel":{"commentId":"c1"}},"replies":{"commentRepliesRenderer":{"contents":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"REPLYTOK"}}}}]}}}}]}],"frameworkUpdates":{"entityBatchUpdate":{"mutations":[{"payload":{"commentEntityPayload":{"properties":{"commentId":"c1","content":{"content":"Top"},"publishedTime":"1d"},"author":{"displayName":"x"},"toolbar":{"replyCount":"4"}}}}]}}}"""
+        val c = Parse.comments(json)
+        assertEquals(1, c.size)
+        assertEquals("REPLYTOK", c[0].replyToken)
+        assertEquals("4", c[0].replyCount)
+    }
+
+    @Test
+    fun readsYouTubePlayerAnswerLikeTheEngine() {
+        val r = """{"playabilityStatus":{"status":"OK"},"videoDetails":{"title":"T","author":"A","lengthSeconds":"95","viewCount":"10","channelId":"c","keywords":["k1"]},"streamingData":{"formats":[{"itag":18,"url":"https://r1.googlevideo.com/a","mimeType":"video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"","width":360,"height":360,"contentLength":"1000"}],"adaptiveFormats":[{"itag":137,"url":"https://r1.googlevideo.com/b","mimeType":"video/mp4; codecs=\"avc1.640028\"","width":1920,"height":1080,"contentLength":"9000"},{"itag":140,"url":"https://r1.googlevideo.com/c","mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","contentLength":"500","averageBitrate":128000}]}}"""
+        val json = Parse.infoFromPlayer(r, "abc12345678", "UA")
+        val info = Parse.info(json, "https://www.youtube.com/watch?v=abc12345678")
+        assertEquals("T", info.title)
+        assertEquals(1080, info.heights.first())
+        assertEquals(9500L, info.sizeByHeight[1080])
+        assertEquals(listOf("k1"), Parse.tags(json))
+        val spec = Parse.pickStream(json)!!
+        assertEquals("UA", spec.headers["User-Agent"])
+    }
 }

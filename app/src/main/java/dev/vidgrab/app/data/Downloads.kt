@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import dev.vidgrab.app.engine.Engine
+import dev.vidgrab.app.ui.formatSize
 import dev.vidgrab.app.engine.Parse
 import java.io.File
 import java.util.UUID
@@ -18,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -168,6 +171,25 @@ object Downloads {
         waiting.take(room).forEach { start(it) }
     }
 
+    /** What the files of one download take on the disk so far (only what was really written, so a spread-out file counts right). */
+    private fun diskBytes(dir: File): Long = dir.listFiles()?.filter { it.isFile && it.name != "info.json" && !it.name.endsWith(".aria2") && !it.name.endsWith(".ytdl") }?.sumOf { f ->
+        val len = f.length()
+        try { minOf(len, android.system.Os.stat(f.path).st_blocks * 512L) } catch (_: Throwable) { len }
+    } ?: 0L
+
+    /** About how many bytes this choice will download in total (picture and sound), or 0 when the site does not say. */
+    private fun expectedBytes(task: Task): Long = try {
+        val raw = Engine.rawJson(task.url) ?: return 0L
+        val info = Parse.info(raw, task.url)
+        when (task.choice.kind) {
+            Kind.Audio -> info.audioSize
+            Kind.Video -> {
+                val want = if (task.choice.height == 0) info.heights.maxOrNull() ?: 0 else info.heights.filter { it <= task.choice.height }.maxOrNull() ?: 0
+                info.sizeByHeight[want] ?: 0L
+            }
+        }
+    } catch (_: Throwable) { 0L }
+
     private fun startService() {
         try {
             val i = Intent(app, DownloadService::class.java)
@@ -181,25 +203,64 @@ object Downloads {
         change(task.id) { it.copy(status = Status.Running, phase = "Getting ready", error = null) }
         var lastUi = 0L
         jobs[task.id] = scope.launch {
-            try {
-                val file = Engine.download(task.url, task.choice, dirFor(task.id), task.id, Prefs.embedSubs.v, Prefs.fastDownloads.v) { p, eta, line ->
-                    val phase = Parse.phase(line)
-                    val prog = Parse.progress(line)
-                    val now = System.currentTimeMillis()
-                    if (phase != null) {
-                        change(task.id, false) { it.copy(phase = phase, speed = "", etaSec = -1) }
-                    } else if (now - lastUi > 400 && (prog != null || p > 0f)) {
-                        lastUi = now
-                        val pct = if (p >= 0f) p else prog?.percent ?: -1f
-                        val left = if (prog != null && prog.etaSec >= 0) prog.etaSec else eta
+            val dir = dirFor(task.id)
+            val expected = java.util.concurrent.atomic.AtomicLong(0)
+            val post = java.util.concurrent.atomic.AtomicBoolean(false)
+            // The truth about progress is what is on the disk: it counts the picture and the sound together, gives a real
+            // speed and a real time left, whatever the engine happens to print.
+            val monitor = launch {
+                var peak = diskBytes(dir)
+                var last = peak
+                var lastT = System.nanoTime()
+                var speed = 0.0
+                while (isActive) {
+                    delay(500)
+                    val now = System.nanoTime()
+                    if (post.get()) { lastT = now; continue }
+                    if (expected.get() == 0L) expected.set(expectedBytes(task))
+                    val b = diskBytes(dir)
+                    if (b < peak) { lastT = now; continue }
+                    val dt = (now - lastT) / 1e9
+                    val inst = if (dt > 0) (b - last) / dt else 0.0
+                    speed = if (speed == 0.0) inst else 0.6 * speed + 0.4 * inst
+                    last = b; peak = b; lastT = now
+                    val total = expected.get()
+                    if (total > 0 && b > 0) {
+                        val left = if (speed > 1024) ((total - b).coerceAtLeast(0) / speed).toLong() else -1L
                         change(task.id, false) {
                             it.copy(
-                                progress = if (pct >= 0f) (pct / 100f).coerceIn(0f, 1f) else it.progress, etaSec = left,
-                                speed = prog?.speed ?: it.speed, totalText = prog?.total ?: it.totalText, phase = "",
+                                progress = (b.toFloat() / total).coerceIn(0f, 0.99f), speed = if (speed > 1) formatSize(speed.toLong()) + "/s" else "",
+                                etaSec = left, totalText = formatSize(total), phase = "",
                             )
                         }
                     }
                 }
+            }
+            try {
+                val file = Engine.download(task.url, task.choice, dir, task.id, Prefs.embedSubs.v, Prefs.fastDownloads.v) { p, eta, line ->
+                    val phase = Parse.phase(line)
+                    val prog = Parse.progress(line)
+                    val now = System.currentTimeMillis()
+                    if (phase != null) {
+                        post.set(true)
+                        change(task.id, false) { it.copy(phase = phase, speed = "", etaSec = -1, progress = if (expected.get() > 0) 0.99f else it.progress) }
+                    } else if (prog != null) {
+                        post.set(false)
+                        // Only when the size is not known beforehand does the engine's own line set the bar.
+                        if (expected.get() == 0L && now - lastUi > 400) {
+                            lastUi = now
+                            val pct = if (p >= 0f) p else prog.percent
+                            val left = if (prog.etaSec >= 0) prog.etaSec else eta
+                            change(task.id, false) {
+                                it.copy(
+                                    progress = if (pct >= 0f) (pct / 100f).coerceIn(0f, 1f) else it.progress, etaSec = left,
+                                    speed = prog.speed, totalText = prog.total, phase = "",
+                                )
+                            }
+                        }
+                    }
+                }
+                monitor.cancel()
                 change(task.id) { it.copy(phase = "Saving to your phone") }
                 val saved = Saver.save(app, file, task.choice.kind)
                 dirFor(task.id).deleteRecursively()
@@ -217,6 +278,7 @@ object Downloads {
                     else -> change(task.id) { it.copy(status = Status.Failed, speed = "", etaSec = -1, phase = "", error = Parse.friendlyError(t.message)) }
                 }
             } finally {
+                monitor.cancel()
                 jobs.remove(task.id)
                 pump()
             }

@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +71,7 @@ fun InlinePlayer(e: Entry, st: StreamState?, vm: AppVm, modifier: Modifier = Mod
     var buffering by remember { mutableStateOf(false) }
     var pos by remember { mutableLongStateOf(0L) }
     var dur by remember { mutableLongStateOf(0L) }
+    var buf by remember { mutableLongStateOf(0L) }
     var controls by remember { mutableStateOf(true) }
     var dragging by remember { mutableStateOf(false) }
     var drag by remember { mutableFloatStateOf(0f) }
@@ -125,7 +127,7 @@ fun InlinePlayer(e: Entry, st: StreamState?, vm: AppVm, modifier: Modifier = Mod
     }
     LaunchedEffect(started, playing) {
         while (started) {
-            if (!dragging) { pos = PlayerHub.player.currentPosition; dur = PlayerHub.player.duration.coerceAtLeast(0) }
+            if (!dragging) { pos = PlayerHub.player.currentPosition; dur = PlayerHub.player.duration.coerceAtLeast(0); buf = PlayerHub.player.bufferedPosition }
             delay(400)
         }
     }
@@ -148,15 +150,26 @@ fun InlinePlayer(e: Entry, st: StreamState?, vm: AppVm, modifier: Modifier = Mod
                 } else Text(st.error ?: "No preview", color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
             }
         } else {
+            val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            var view by remember { mutableStateOf<PlayerView?>(null) }
+            // Coming back from full screen or a popup window: take the picture back, and keep playing.
+            DisposableEffect(owner, view) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+                    if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) view?.let { it.player = null; it.player = PlayerHub.player }
+                }
+                owner.lifecycle.addObserver(obs)
+                onDispose { owner.lifecycle.removeObserver(obs) }
+            }
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { c ->
                     (android.view.LayoutInflater.from(c).inflate(dev.vidgrab.app.R.layout.player_texture, null) as PlayerView).apply {
                         player = PlayerHub.player
                         resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        view = this
                     }
                 },
-                onRelease = { it.player = null },
+                onRelease = { it.player = null; view = null },
             )
             Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { controls = !controls })
             if (buffering && error == null) CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp), color = Color.White)
@@ -168,21 +181,20 @@ fun InlinePlayer(e: Entry, st: StreamState?, vm: AppVm, modifier: Modifier = Mod
                     onClick = { if (playing) PlayerHub.player.pause() else PlayerHub.player.play() },
                     Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
                 ) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(40.dp), tint = Color.White) }
-                Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.4f)).padding(start = 12.dp, end = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(fmt(if (dragging) (drag * dur).toLong() else pos), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                    Slider(
-                        value = if (dragging) drag else if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
-                        onValueChange = { dragging = true; drag = it },
-                        onValueChangeFinished = { PlayerHub.player.seekTo((drag * dur).toLong()); pos = (drag * dur).toLong(); dragging = false },
-                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                        colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))) {
+                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(fmt(if (dragging) (drag * dur).toLong() else pos) + " / " + fmt(dur), color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { VideoActivity.popup(ctx) }) { Icon(Icons.Rounded.PictureInPictureAlt, "Popup window", tint = Color.White) }
+                        IconButton(onClick = { VideoActivity.resume(ctx) }) { Icon(Icons.Rounded.Fullscreen, "Full screen", tint = Color.White) }
+                    }
+                    YtSeekBar(
+                        progress = if (dragging) drag else if (dur > 0) pos.toFloat() / dur else 0f,
+                        buffered = if (dur > 0) buf.toFloat() / dur else 0f,
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        onSeekStart = { dragging = true },
+                        onSeek = { drag = it },
+                        onSeekEnd = { f -> PlayerHub.player.seekTo((f * dur).toLong()); pos = (f * dur).toLong(); dragging = false },
                     )
-                    Text(fmt(dur), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                    IconButton(onClick = { VideoActivity.popup(ctx) }) { Icon(Icons.Rounded.PictureInPictureAlt, "Popup window", tint = Color.White) }
-                    IconButton(onClick = { VideoActivity.resume(ctx) }) { Icon(Icons.Rounded.Fullscreen, "Full screen", tint = Color.White) }
                 }
             }
         }

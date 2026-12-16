@@ -238,6 +238,72 @@ object Parse {
         return out
     }
 
+    /**
+     * Turns YouTube's own "player" answer into the shape the download engine writes (title, formats with addresses and
+     * sizes), so the rest of the app, and the engine's "--load-info-json", treat it like any other reading of the link.
+     */
+    fun infoFromPlayer(text: String, videoId: String, userAgent: String): String {
+        val r = JSONObject(text)
+        val status = r.optJSONObject("playabilityStatus")
+        if (status?.optString("status") != "OK") throw java.io.IOException(status?.optString("reason").orEmpty().ifBlank { "Not playable" })
+        val sd = r.optJSONObject("streamingData") ?: throw java.io.IOException("No streams")
+        val vd = r.optJSONObject("videoDetails") ?: throw java.io.IOException("No details")
+        val headers = JSONObject().put("User-Agent", userAgent).put("Accept-Language", "en-us,en;q=0.5").put("Sec-Fetch-Mode", "navigate")
+        val formats = JSONArray()
+        fun add(arr: JSONArray?) {
+            if (arr == null) return
+            for (i in 0 until arr.length()) {
+                val f = arr.optJSONObject(i) ?: continue
+                val url = f.optString("url")
+                if (url.isBlank()) continue
+                // Dubbed sound tracks: keep only the original.
+                val at = f.optJSONObject("audioTrack")
+                if (at != null && !at.optBoolean("audioIsDefault", true)) continue
+                val mime = f.optString("mimeType")
+                val kind = mime.substringBefore('/')
+                val codecs = Regex("codecs=\"([^\"]*)\"").find(mime)?.groupValues?.get(1)?.split(',')?.map { it.trim() }.orEmpty()
+                val container = mime.substringAfter('/').substringBefore(';')
+                val o = JSONObject()
+                o.put("format_id", f.optInt("itag").toString()).put("url", url).put("protocol", "https")
+                o.put("http_headers", headers).put("downloader_options", JSONObject().put("http_chunk_size", 10485760))
+                val size = f.optString("contentLength").toLongOrNull() ?: 0L
+                if (size > 0) o.put("filesize", size)
+                val br = f.optDouble("averageBitrate", f.optDouble("bitrate", 0.0)) / 1000.0
+                if (br > 0) o.put("tbr", br)
+                if (kind == "audio") {
+                    o.put("vcodec", "none").put("acodec", codecs.firstOrNull() ?: "unknown").put("ext", if (container == "mp4") "m4a" else container)
+                    if (br > 0) o.put("abr", br)
+                    f.optString("audioSampleRate").toIntOrNull()?.let { o.put("asr", it) }
+                    o.put("format_note", f.optString("audioQuality").lowercase().removePrefix("audio_quality_"))
+                } else {
+                    val h = f.optInt("height")
+                    o.put("vcodec", codecs.firstOrNull() ?: "unknown").put("ext", container).put("height", h).put("width", f.optInt("width"))
+                    o.put("acodec", if (codecs.size > 1) codecs[1] else "none")
+                    if (f.has("fps")) o.put("fps", f.optInt("fps"))
+                    o.put("format_note", f.optString("qualityLabel"))
+                    o.put("dynamic_range", if (f.optString("qualityLabel").contains("HDR")) "HDR10" else "SDR")
+                }
+                formats.put(o)
+            }
+        }
+        add(sd.optJSONArray("formats"))
+        add(sd.optJSONArray("adaptiveFormats"))
+        if (formats.length() == 0) throw java.io.IOException("No addresses")
+        val thumbs = vd.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+        val thumb = "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
+        val out = JSONObject()
+        out.put("id", videoId).put("_type", "video").put("title", vd.optString("title")).put("fulltitle", vd.optString("title"))
+        out.put("uploader", vd.optString("author")).put("channel", vd.optString("author")).put("channel_id", vd.optString("channelId"))
+        out.put("duration", vd.optString("lengthSeconds").toDoubleOrNull() ?: 0.0).put("view_count", vd.optString("viewCount").toLongOrNull() ?: 0L)
+        out.put("thumbnail", thumb).put("description", vd.optString("shortDescription"))
+        out.put("tags", vd.optJSONArray("keywords") ?: JSONArray())
+        out.put("webpage_url", "https://www.youtube.com/watch?v=$videoId").put("original_url", "https://www.youtube.com/watch?v=$videoId")
+        out.put("extractor", "youtube").put("extractor_key", "Youtube").put("webpage_url_basename", "watch").put("webpage_url_domain", "youtube.com")
+        out.put("subtitles", JSONObject()).put("formats", formats)
+        if (thumbs != null && thumbs.length() == 0) out.remove("thumbnail")
+        return out.toString()
+    }
+
     // ---- Comments, likes, subtitles -------------------------------------------------------------------------------
 
     /** Finds the code that asks YouTube for a video's comments inside the answer to a "next" request. */
@@ -269,9 +335,27 @@ object Parse {
         return try { find(JSONObject(json)) } catch (_: Throwable) { null }
     }
 
-    /** Reads the comments out of YouTube's answer, in either of the two shapes it uses. */
+    /** Finds the first "continuationCommand" code below [n]. */
+    private fun tokenBelow(n: Any?): String? {
+        when (n) {
+            is JSONObject -> {
+                n.optJSONObject("continuationCommand")?.optString("token")?.takeIf { it.isNotEmpty() }?.let { return it }
+                val it = n.keys()
+                while (it.hasNext()) tokenBelow(n.opt(it.next()))?.let { t -> return t }
+            }
+            is JSONArray -> for (i in 0 until n.length()) tokenBelow(n.opt(i))?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Reads comments out of YouTube's answer, in either of the two shapes it uses. Each comment that has replies carries
+     * the code that asks for them ([dev.vidgrab.app.data.Comment.replyToken]); the same reader reads the answer to that.
+     */
     fun comments(json: String): List<dev.vidgrab.app.data.Comment> {
-        val out = ArrayList<dev.vidgrab.app.data.Comment>()
+        val byId = LinkedHashMap<String, dev.vidgrab.app.data.Comment>()
+        val threads = ArrayList<Pair<String, String?>>() // comment id -> code for its replies
+        val plain = ArrayList<dev.vidgrab.app.data.Comment>()
         try {
             val root = JSONObject(json)
             val muts = root.optJSONObject("frameworkUpdates")?.optJSONObject("entityBatchUpdate")?.optJSONArray("mutations")
@@ -280,31 +364,33 @@ object Parse {
                 val props = p.optJSONObject("properties")
                 val text = props?.optJSONObject("content")?.optString("content").orEmpty()
                 if (text.isBlank()) continue
+                val id = props?.optString("commentId").orEmpty()
                 val au = p.optJSONObject("author")
-                out.add(
-                    dev.vidgrab.app.data.Comment(
-                        au?.optString("displayName").orEmpty(), text, props?.optString("publishedTime").orEmpty(),
-                        p.optJSONObject("toolbar")?.optString("likeCountNotliked").orEmpty().let { if (it == "0") "" else it },
-                        au?.optString("avatarThumbnailUrl")?.ifBlank { null },
-                    ),
+                val tb = p.optJSONObject("toolbar")
+                val c = dev.vidgrab.app.data.Comment(
+                    au?.optString("displayName").orEmpty(), text, props?.optString("publishedTime").orEmpty(),
+                    tb?.optString("likeCountNotliked").orEmpty().let { if (it == "0") "" else it },
+                    au?.optString("avatarThumbnailUrl")?.ifBlank { null },
+                    id = id, replyCount = tb?.optString("replyCount").orEmpty().let { if (it == "0") "" else it },
                 )
+                byId[id.ifEmpty { "m$i" }] = c
             }
             fun walk(n: Any?) {
                 when (n) {
                     is JSONObject -> {
-                        val c = n.optJSONObject("commentRenderer")
-                        if (c != null) {
-                            val runs = c.optJSONObject("contentText")?.optJSONArray("runs")
-                            val sb = StringBuilder()
-                            if (runs != null) for (i in 0 until runs.length()) sb.append(runs.optJSONObject(i)?.optString("text").orEmpty())
-                            if (sb.isNotBlank()) out.add(
-                                dev.vidgrab.app.data.Comment(
-                                    c.optJSONObject("authorText")?.optString("simpleText").orEmpty(), sb.toString(),
-                                    c.optJSONObject("publishedTimeText")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty(),
-                                    c.optJSONObject("voteCount")?.optString("simpleText").orEmpty(),
-                                    c.optJSONObject("authorThumbnail")?.optJSONArray("thumbnails")?.optJSONObject(0)?.optString("url")?.ifBlank { null },
-                                ),
-                            )
+                        val th = n.optJSONObject("commentThreadRenderer")
+                        if (th != null) {
+                            val modern = th.optJSONObject("commentViewModel")?.optJSONObject("commentViewModel")?.optString("commentId").orEmpty()
+                            val token = tokenBelow(th.optJSONObject("replies"))
+                            val old = th.optJSONObject("comment")?.optJSONObject("commentRenderer")
+                            if (modern.isNotEmpty()) threads.add(modern to token)
+                            else if (old != null) {
+                                val c = oldComment(old)
+                                if (c != null) plain.add(c.copy(replyToken = token))
+                            }
+                        } else {
+                            val c = n.optJSONObject("commentRenderer")
+                            if (c != null) oldComment(c)?.let { plain.add(it) }
                         }
                         val it = n.keys()
                         while (it.hasNext()) walk(n.opt(it.next()))
@@ -315,8 +401,32 @@ object Parse {
             walk(root)
         } catch (_: Throwable) {
         }
+        val out = ArrayList<dev.vidgrab.app.data.Comment>()
+        val used = HashSet<String>()
+        for ((id, token) in threads) byId[id]?.let { out.add(it.copy(replyToken = token)); used.add(id) }
+        for ((k, c) in byId) if (k !in used) out.add(c)
+        out.addAll(plain)
         return out.distinctBy { it.author + it.text }.take(40)
     }
+
+    private fun oldComment(c: JSONObject): dev.vidgrab.app.data.Comment? {
+        val runs = c.optJSONObject("contentText")?.optJSONArray("runs")
+        val sb = StringBuilder()
+        if (runs != null) for (i in 0 until runs.length()) sb.append(runs.optJSONObject(i)?.optString("text").orEmpty())
+        if (sb.isBlank()) return null
+        return dev.vidgrab.app.data.Comment(
+            c.optJSONObject("authorText")?.optString("simpleText").orEmpty(), sb.toString(),
+            c.optJSONObject("publishedTimeText")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty(),
+            c.optJSONObject("voteCount")?.optString("simpleText").orEmpty(),
+            c.optJSONObject("authorThumbnail")?.optJSONArray("thumbnails")?.optJSONObject(0)?.optString("url")?.ifBlank { null },
+            id = c.optString("commentId"), replyCount = c.optInt("replyCount").let { if (it > 0) it.toString() else "" },
+        )
+    }
+
+    fun tags(raw: String): List<String> = try {
+        val a = JSONObject(raw).optJSONArray("tags")
+        if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+    } catch (_: Throwable) { emptyList() }
 
     fun likeCount(raw: String): Long = try { JSONObject(raw).optLong("like_count") } catch (_: Throwable) { 0L }
 

@@ -114,6 +114,8 @@ class VideoActivity : ComponentActivity() {
     private var autoPip = true
     private var enhancer: LoudnessEnhancer? = null
     private var finishedForGood = false
+    /** Opened from the player on a video page: going back must leave the video playing there. */
+    private val fromPage by lazy { intent.getBooleanExtra(EXTRA_INLINE, false) }
     private var probedFor: String? = null
 
     private val subtitlePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -717,6 +719,7 @@ class VideoActivity : ComponentActivity() {
             return
         }
         if (isInPictureInPictureMode) return
+        if (fromPage && isFinishing) return
         if (backgroundPlay && player.isPlaying) {
             // Sound only: no point decoding pictures nobody sees.
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -736,7 +739,7 @@ class VideoActivity : ComponentActivity() {
         enhancer = null
         if (isFinishing) {
             saveProgress()
-            if (finishedForGood || !(backgroundPlay && player.isPlaying)) PlayerHub.endVideo()
+            if (finishedForGood || !(fromPage || (backgroundPlay && player.isPlaying))) PlayerHub.endVideo()
         }
         super.onDestroy()
     }
@@ -747,6 +750,7 @@ class VideoActivity : ComponentActivity() {
         private const val EXTRA_INDEX = "index"
         private const val EXTRA_RESUME = "resume"
         private const val EXTRA_POPUP = "popup"
+        private const val EXTRA_INLINE = "inline"
         private const val EXTRA_TITLE = "title"
         private const val ACTION_PIP_TOGGLE = "dev.vidgrab.app.sonara.PIP_TOGGLE"
 
@@ -789,14 +793,14 @@ class VideoActivity : ComponentActivity() {
 
         /** Moves the video that is playing into a small floating window (picture in picture). */
         fun popup(context: Context) {
-            val i = Intent(context, VideoActivity::class.java).putExtra(EXTRA_RESUME, true).putExtra(EXTRA_POPUP, true)
+            val i = Intent(context, VideoActivity::class.java).putExtra(EXTRA_RESUME, true).putExtra(EXTRA_POPUP, true).putExtra(EXTRA_INLINE, true)
             if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(i)
         }
 
         /** Comes back to a video that is already playing, for example from the mini player. */
         fun resume(context: Context) {
-            val i = Intent(context, VideoActivity::class.java).putExtra(EXTRA_RESUME, true)
+            val i = Intent(context, VideoActivity::class.java).putExtra(EXTRA_RESUME, true).putExtra(EXTRA_INLINE, true)
             if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(i)
         }

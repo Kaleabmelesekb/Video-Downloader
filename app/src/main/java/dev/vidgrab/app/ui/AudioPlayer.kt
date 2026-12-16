@@ -152,8 +152,21 @@ fun MiniPlayer(onOpen: () -> Unit) {
     val ui by PlayerHub.ui.collectAsStateWithLifecycle()
     if (!ui.hasTrack || ui.isVideo) return
     val art = PlayerHub.player.currentMediaItem?.mediaMetadata?.artworkUri
+    var pos by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var buf by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    androidx.compose.runtime.LaunchedEffect(ui.isPlaying, ui.title) {
+        while (true) {
+            val d = PlayerHub.player.duration
+            pos = if (d > 0) (PlayerHub.player.currentPosition.toFloat() / d) else 0f
+            buf = if (d > 0) (PlayerHub.player.bufferedPosition.toFloat() / d) else 0f
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    // A thin line along the top edge, as in YouTube: how much was played, and how much is loaded.
+    YtSeekBar(progress = pos, buffered = buf, interactive = false)
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
@@ -165,5 +178,6 @@ fun MiniPlayer(onOpen: () -> Unit) {
         }
         IconButton(onClick = { PlayerHub.toggle() }) { Icon(if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (ui.isPlaying) "Pause" else "Play") }
         IconButton(onClick = { PlayerHub.next() }) { Icon(Icons.Rounded.SkipNext, "Next") }
+    }
     }
 }

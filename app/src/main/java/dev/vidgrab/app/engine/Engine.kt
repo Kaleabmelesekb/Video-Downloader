@@ -33,6 +33,8 @@ object Engine {
     private val cache = HashMap<String, Pair<Long, MediaInfo>>()
     private val inflight = HashMap<String, Deferred<MediaInfo>>()
     private val rawCache = HashMap<String, Pair<Long, String>>()
+    /** Links whose addresses were already tried with a real request and accepted. */
+    private val verified = HashSet<String>()
 
     fun init(app: Application) {
         // Unpacking the engine takes a few seconds the first time, so it is done off the main thread.
@@ -144,7 +146,7 @@ object Engine {
         if (!skipFirst) {
             rawJson(url)?.let { raw ->
                 val spec = Parse.pickStream(raw)
-                if (spec != null && reachable(spec)) return@withContext spec
+                if (spec != null && (url in verified || reachable(spec))) return@withContext spec
                 if (spec != null && !isYoutube(url)) return@withContext spec
             }
         }
@@ -172,6 +174,22 @@ object Engine {
     private fun isYoutube(url: String) = url.contains("youtube.com") || url.contains("youtu.be")
 
     private suspend fun read(url: String): MediaInfo {
+        // YouTube: ask it directly (under a second). The engine's own reading is the backup if YouTube does not hand out addresses.
+        val id = if (isYoutube(url) && !Prefs.embedSubs.v) Parse.youtubeId(url) else null
+        if (id != null && !Parse.looksLikePlaylist(url)) {
+            try {
+                val json = withContext(Dispatchers.IO) { withTimeout(10_000) { Innertube.playerInfo(id) } }
+                val spec = Parse.pickStream(json)
+                if (spec != null && withContext(Dispatchers.IO) { reachable(spec) }) {
+                    val info = Parse.info(json, url)
+                    synchronized(this) { rawCache[url] = System.currentTimeMillis() to json; verified.add(url) }
+                    return info
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
         awaitReady()
         // YouTube's "android_vr" way in needs no puzzle solving, so it answers much faster; if it is refused, the normal way.
         return if (isYoutube(url)) {
