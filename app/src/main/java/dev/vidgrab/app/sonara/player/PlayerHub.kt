@@ -372,6 +372,8 @@ object PlayerHub {
 
     @Synchronized
     @androidx.annotation.OptIn(UnstableApi::class)
+    fun isReady(): Boolean = inited
+
     fun init(context: Context) {
         if (inited) return
         inited = true

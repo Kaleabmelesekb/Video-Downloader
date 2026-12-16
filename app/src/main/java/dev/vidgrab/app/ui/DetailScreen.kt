@@ -67,26 +67,13 @@ fun DetailScreen(vm: AppVm) {
     val isSaved = saved.any { it.url == e.url }
 
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
-            val spec = st?.spec
+        Box(Modifier.fillMaxWidth()) {
             val yt = Parse.youtubeId(e.url)
             if (yt != null && st?.error != null) {
                 // The video itself could not be read for a preview: YouTube's own player, which some videos block.
-                YoutubeEmbed(yt, Modifier.fillMaxSize())
+                YoutubeEmbed(yt, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             } else {
-                if (e.thumbnail != null) AsyncImage(e.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(
-                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable(enabled = spec != null) {
-                        spec?.let { dev.vidgrab.app.sonara.VideoActivity.startStream(ctx, it.url, it.audioUrl, e.title, it.headers) }
-                    },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (spec != null) Icon(Icons.Rounded.PlayArrow, "Play preview", Modifier.size(64.dp), tint = Color.White)
-                    else if (st == null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
-                        Text("Getting the preview ready…", color = Color.White, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
-                    } else Text(st.error ?: "No preview", color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
-                }
+                InlinePlayer(e, st, vm, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             }
             IconButton(onClick = { vm.closeDetail() }, Modifier.align(Alignment.TopStart)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White)

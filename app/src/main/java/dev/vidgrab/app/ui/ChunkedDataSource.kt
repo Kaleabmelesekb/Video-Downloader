@@ -20,7 +20,10 @@ object StreamHeaders {
 @OptIn(UnstableApi::class)
 class ChunkedDataSource(private val inner: DataSource, private val chunkSize: Long = 4L * 1024 * 1024) : DataSource {
     private val unset = C.LENGTH_UNSET.toLong()
+    private val listeners = ArrayList<TransferListener>()
     private var chunked = false
+    /** For YouTube addresses: a source made for this stream, so it can speak with the client's own User-Agent. */
+    private var gv: DataSource? = null
     private lateinit var spec: DataSpec
     private var pos = 0L
     private var stop = unset
@@ -28,12 +31,31 @@ class ChunkedDataSource(private val inner: DataSource, private val chunkSize: Lo
     private var got = 0L
 
     override fun addTransferListener(transferListener: TransferListener) {
+        listeners.add(transferListener)
         inner.addTransferListener(transferListener)
     }
+
+    /**
+     * The player's own HTTP source writes its own User-Agent over any we pass in a request, and YouTube answers a
+     * stream with the wrong User-Agent for its client with 403. So the User-Agent is set on the source itself.
+     */
+    private fun makeGv(): DataSource {
+        val h = StreamHeaders.headers
+        val ua = h.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
+        val f = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
+            .setDefaultRequestProperties(h.filterKeys { !it.equals("User-Agent", true) && !it.equals("Accept-Encoding", true) })
+        if (ua != null) f.setUserAgent(ua)
+        return f.createDataSource().also { d -> listeners.forEach { d.addTransferListener(it) } }
+    }
+
+    private fun src(): DataSource = if (chunked) (gv ?: inner) else inner
 
     override fun open(dataSpec: DataSpec): Long {
         chunked = dataSpec.uri.host.orEmpty().endsWith("googlevideo.com")
         if (!chunked) return inner.open(dataSpec)
+        gv = makeGv()
         spec = dataSpec
         pos = dataSpec.position
         // The address carries the file's length ("clen"), which is how the end is known.
@@ -46,14 +68,14 @@ class ChunkedDataSource(private val inner: DataSource, private val chunkSize: Lo
     private fun openChunk() {
         asked = if (stop != unset) minOf(chunkSize, stop - pos) else chunkSize
         got = 0
-        inner.open(spec.buildUpon().setPosition(pos).setLength(asked).setHttpRequestHeaders(spec.httpRequestHeaders + StreamHeaders.headers).build())
+        gv!!.open(spec.buildUpon().setPosition(pos).setLength(asked).build())
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (!chunked) return inner.read(buffer, offset, length)
         if (length == 0) return 0
         while (true) {
-            val n = inner.read(buffer, offset, length)
+            val n = gv!!.read(buffer, offset, length)
             if (n != C.RESULT_END_OF_INPUT) {
                 pos += n
                 got += n
@@ -61,17 +83,17 @@ class ChunkedDataSource(private val inner: DataSource, private val chunkSize: Lo
             }
             // This piece is done. If it was short, or the file's end was reached, that is all of it.
             if ((stop != unset && pos >= stop) || got < asked) return C.RESULT_END_OF_INPUT
-            inner.close()
+            gv!!.close()
             openChunk()
         }
     }
 
-    override fun getUri(): Uri? = inner.uri
+    override fun getUri(): Uri? = src().uri
 
-    override fun getResponseHeaders(): Map<String, List<String>> = inner.responseHeaders
+    override fun getResponseHeaders(): Map<String, List<String>> = src().responseHeaders
 
     override fun close() {
-        inner.close()
+        try { src().close() } finally { gv = null }
     }
 }
 

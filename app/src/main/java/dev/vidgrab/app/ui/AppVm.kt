@@ -264,8 +264,7 @@ class AppVm : ViewModel() {
         viewModelScope.launch {
             try {
                 val info = Engine.analyze(e.url)
-                val raw = Engine.rawJson(e.url)
-                val spec = raw?.let { Parse.pickStream(it) }
+                val spec = Engine.previewStream(e.url)
                 streams[e.url] = if (spec != null) StreamState(spec = spec) else StreamState(error = "A preview isn't available for this one.")
                 Downloads.updateMeta(e.url, Links.host(e.url), info.title, info.thumbnail)
             } catch (c: CancellationException) {
@@ -287,6 +286,15 @@ class AppVm : ViewModel() {
         }
     }
 
+    /** The preview was refused while playing: ask other YouTube clients for another address. */
+    fun retryPreview(e: Entry) {
+        streams.remove(e.url)
+        viewModelScope.launch {
+            val spec = try { Engine.previewStream(e.url, skipFirst = true) } catch (c: CancellationException) { throw c } catch (_: Throwable) { null }
+            streams[e.url] = if (spec != null) StreamState(spec = spec, retried = true) else StreamState(error = "The site refuses to stream this one. Download works.", retried = true)
+        }
+    }
+
     fun closeDetail() {
         if (detailStack.isNotEmpty()) detailStack.removeAt(detailStack.lastIndex)
     }
@@ -301,4 +309,4 @@ class AppVm : ViewModel() {
 }
 
 /** What to play for one video, or why it cannot be played. */
-data class StreamState(val spec: Parse.StreamSpec? = null, val error: String? = null)
+data class StreamState(val spec: Parse.StreamSpec? = null, val error: String? = null, val retried: Boolean = false)

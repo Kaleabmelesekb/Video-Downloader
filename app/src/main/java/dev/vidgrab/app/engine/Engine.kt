@@ -114,6 +114,61 @@ object Engine {
         rawCache[url]?.takeIf { System.currentTimeMillis() - it.first < 20 * 60_000L }?.second
     }
 
+    /** True when the address answers a one-byte request the way the player would ask it. Other sites are taken as they are. */
+    private fun reachable(spec: Parse.StreamSpec): Boolean {
+        fun ok(u: String): Boolean {
+            if (!u.contains("googlevideo.com")) return true
+            return try {
+                val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 8000
+                c.readTimeout = 8000
+                spec.headers.forEach { (k, v) -> if (!k.equals("Accept-Encoding", true)) c.setRequestProperty(k, v) }
+                c.setRequestProperty("Range", "bytes=0-1")
+                val code = c.responseCode
+                c.disconnect()
+                code == 200 || code == 206
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        return ok(spec.url) && (spec.audioUrl == null || ok(spec.audioUrl))
+    }
+
+    private val previewClients = listOf("ios", "tv", "mweb", "web_safari")
+
+    /**
+     * Something to play before downloading. The address from the first reading is tried with a one-byte request;
+     * if YouTube refuses it (403), other YouTube clients are asked in turn until one is accepted. Null if none is.
+     */
+    suspend fun previewStream(url: String, skipFirst: Boolean = false): Parse.StreamSpec? = withContext(Dispatchers.IO) {
+        if (!skipFirst) {
+            rawJson(url)?.let { raw ->
+                val spec = Parse.pickStream(raw)
+                if (spec != null && reachable(spec)) return@withContext spec
+                if (spec != null && !isYoutube(url)) return@withContext spec
+            }
+        }
+        if (!isYoutube(url)) return@withContext null
+        awaitReady()
+        for (client in previewClients) {
+            try {
+                val req = YoutubeDLRequest(url)
+                req.addOption("-J")
+                req.addOption("--no-playlist")
+                req.addOption("--no-warnings")
+                req.addOption("--socket-timeout", "15")
+                req.addOption("--extractor-args", "youtube:player_client=$client;skip=translated_subs")
+                val resp = withTimeout(60_000) { YoutubeDL.getInstance().execute(req) }
+                val spec = Parse.pickStream(resp.out)
+                if (spec != null && reachable(spec)) return@withContext spec
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+        null
+    }
+
     private fun isYoutube(url: String) = url.contains("youtube.com") || url.contains("youtu.be")
 
     private suspend fun read(url: String): MediaInfo {

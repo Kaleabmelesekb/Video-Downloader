@@ -167,6 +167,7 @@ class VideoActivity : ComponentActivity() {
                 VideoPlayerScreen(this)
             }
         }
+        if (intent.getBooleanExtra(EXTRA_POPUP, false)) window.decorView.postDelayed({ enterPip() }, 400)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -745,6 +746,7 @@ class VideoActivity : ComponentActivity() {
         private const val EXTRA_TITLES = "titles"
         private const val EXTRA_INDEX = "index"
         private const val EXTRA_RESUME = "resume"
+        private const val EXTRA_POPUP = "popup"
         private const val EXTRA_TITLE = "title"
         private const val ACTION_PIP_TOGGLE = "dev.vidgrab.app.sonara.PIP_TOGGLE"
 
@@ -781,6 +783,13 @@ class VideoActivity : ComponentActivity() {
             val uri = if (audioUrl == null) Uri.parse(url)
             else Uri.parse("vgmerge://stream?v=" + Uri.encode(url) + "&a=" + Uri.encode(audioUrl))
             val i = Intent(context, VideoActivity::class.java).setData(uri).putExtra(EXTRA_TITLE, title)
+            if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(i)
+        }
+
+        /** Moves the video that is playing into a small floating window (picture in picture). */
+        fun popup(context: Context) {
+            val i = Intent(context, VideoActivity::class.java).putExtra(EXTRA_RESUME, true).putExtra(EXTRA_POPUP, true)
             if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(i)
         }
