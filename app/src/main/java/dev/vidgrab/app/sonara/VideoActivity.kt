@@ -772,7 +772,7 @@ class VideoActivity : ComponentActivity() {
 
         /** Plays a file on the phone (a finished download) under its own title. */
         fun startFile(context: Context, uri: Uri, title: String) {
-            val i = Intent(context, VideoActivity::class.java).setData(uri).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_POPUP, popup)
+            val i = Intent(context, VideoActivity::class.java).setData(uri).putExtra(EXTRA_TITLE, title)
             if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(i)
         }
