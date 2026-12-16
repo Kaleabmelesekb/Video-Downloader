@@ -29,7 +29,7 @@ class TaskStore(private val file: File) {
             put("id", t.id); put("url", t.url); put("title", t.title); put("thumb", t.thumbnail ?: ""); put("site", t.site)
             put("kind", t.choice.kind.name); put("height", t.choice.height); put("afmt", t.choice.audioFormat); put("kbps", t.choice.audioKbps)
             put("status", t.status.name); put("progress", t.progress.toDouble()); put("outUri", t.outUri ?: ""); put("outName", t.outName ?: "")
-            put("bytes", t.bytes); put("error", t.error ?: ""); put("created", t.createdAt); put("total", t.totalText); put("dur", t.durationSec); put("q", t.quality)
+            put("bytes", t.bytes); put("error", t.error ?: ""); put("created", t.createdAt); put("total", t.totalText); put("dur", t.durationSec); put("q", t.quality); put("hid", t.hidden); put("cc", t.cc)
         }
 
         fun fromJson(o: JSONObject): Task = Task(
@@ -39,7 +39,7 @@ class TaskStore(private val file: File) {
             status = Status.valueOf(o.optString("status", "Failed")), progress = o.optDouble("progress", 0.0).toFloat(),
             totalText = o.optString("total"),
             outUri = o.optString("outUri").ifBlank { null }, outName = o.optString("outName").ifBlank { null },
-            bytes = o.optLong("bytes"), error = o.optString("error").ifBlank { null }, createdAt = o.optLong("created"), durationSec = o.optInt("dur"), quality = o.optString("q"),
+            bytes = o.optLong("bytes"), error = o.optString("error").ifBlank { null }, createdAt = o.optLong("created"), durationSec = o.optInt("dur"), quality = o.optString("q"), hidden = o.optBoolean("hid"), cc = o.optBoolean("cc"),
         )
     }
 }

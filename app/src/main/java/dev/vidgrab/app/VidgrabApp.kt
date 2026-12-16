@@ -16,6 +16,8 @@ class VidgrabApp : Application() {
         History.init(this)
         Feed.init(this)
         Saved.init(this)
+        dev.vidgrab.app.data.Likes.init(this)
+        dev.vidgrab.app.data.Subs.init(this)
         Engine.init(this)
     }
 }

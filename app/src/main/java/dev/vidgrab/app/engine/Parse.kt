@@ -238,6 +238,99 @@ object Parse {
         return out
     }
 
+    // ---- Comments, likes, subtitles -------------------------------------------------------------------------------
+
+    /** Finds the code that asks YouTube for a video's comments inside the answer to a "next" request. */
+    fun commentToken(json: String): String? {
+        fun tokenIn(n: Any?): String? {
+            when (n) {
+                is JSONObject -> {
+                    n.optJSONObject("continuationCommand")?.optString("token")?.takeIf { it.isNotEmpty() }?.let { return it }
+                    val it = n.keys()
+                    while (it.hasNext()) tokenIn(n.opt(it.next()))?.let { t -> return t }
+                }
+                is JSONArray -> for (i in 0 until n.length()) tokenIn(n.opt(i))?.let { return it }
+            }
+            return null
+        }
+        fun find(n: Any?): String? {
+            when (n) {
+                is JSONObject -> {
+                    if (n.optString("sectionIdentifier") == "comment-item-section" || n.optString("targetId").let { it == "comments-section" || it == "engagement-panel-comments-section" }) {
+                        tokenIn(n)?.let { return it }
+                    }
+                    val it = n.keys()
+                    while (it.hasNext()) find(n.opt(it.next()))?.let { t -> return t }
+                }
+                is JSONArray -> for (i in 0 until n.length()) find(n.opt(i))?.let { return it }
+            }
+            return null
+        }
+        return try { find(JSONObject(json)) } catch (_: Throwable) { null }
+    }
+
+    /** Reads the comments out of YouTube's answer, in either of the two shapes it uses. */
+    fun comments(json: String): List<dev.vidgrab.app.data.Comment> {
+        val out = ArrayList<dev.vidgrab.app.data.Comment>()
+        try {
+            val root = JSONObject(json)
+            val muts = root.optJSONObject("frameworkUpdates")?.optJSONObject("entityBatchUpdate")?.optJSONArray("mutations")
+            if (muts != null) for (i in 0 until muts.length()) {
+                val p = muts.optJSONObject(i)?.optJSONObject("payload")?.optJSONObject("commentEntityPayload") ?: continue
+                val props = p.optJSONObject("properties")
+                val text = props?.optJSONObject("content")?.optString("content").orEmpty()
+                if (text.isBlank()) continue
+                val au = p.optJSONObject("author")
+                out.add(
+                    dev.vidgrab.app.data.Comment(
+                        au?.optString("displayName").orEmpty(), text, props?.optString("publishedTime").orEmpty(),
+                        p.optJSONObject("toolbar")?.optString("likeCountNotliked").orEmpty().let { if (it == "0") "" else it },
+                        au?.optString("avatarThumbnailUrl")?.ifBlank { null },
+                    ),
+                )
+            }
+            fun walk(n: Any?) {
+                when (n) {
+                    is JSONObject -> {
+                        val c = n.optJSONObject("commentRenderer")
+                        if (c != null) {
+                            val runs = c.optJSONObject("contentText")?.optJSONArray("runs")
+                            val sb = StringBuilder()
+                            if (runs != null) for (i in 0 until runs.length()) sb.append(runs.optJSONObject(i)?.optString("text").orEmpty())
+                            if (sb.isNotBlank()) out.add(
+                                dev.vidgrab.app.data.Comment(
+                                    c.optJSONObject("authorText")?.optString("simpleText").orEmpty(), sb.toString(),
+                                    c.optJSONObject("publishedTimeText")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty(),
+                                    c.optJSONObject("voteCount")?.optString("simpleText").orEmpty(),
+                                    c.optJSONObject("authorThumbnail")?.optJSONArray("thumbnails")?.optJSONObject(0)?.optString("url")?.ifBlank { null },
+                                ),
+                            )
+                        }
+                        val it = n.keys()
+                        while (it.hasNext()) walk(n.opt(it.next()))
+                    }
+                    is JSONArray -> for (i in 0 until n.length()) walk(n.opt(i))
+                }
+            }
+            walk(root)
+        } catch (_: Throwable) {
+        }
+        return out.distinctBy { it.author + it.text }.take(40)
+    }
+
+    fun likeCount(raw: String): Long = try { JSONObject(raw).optLong("like_count") } catch (_: Throwable) { 0L }
+
+    fun hasSubtitles(raw: String): Boolean = try {
+        JSONObject(raw).optJSONObject("subtitles")?.keys()?.asSequence()?.any { it != "live_chat" } == true
+    } catch (_: Throwable) { false }
+
+    /** "3d ago" -> 72.0, "1mo ago" -> 720.0: how old something is, for putting newest first. Unknown is very old. */
+    fun ageHours(text: String): Double {
+        val m = Regex("(\\d+)\\s*(s|min|h|d|w|mo|y)\\b").find(text) ?: return 1e9
+        val n = m.groupValues[1].toDouble()
+        return when (m.groupValues[2]) { "s" -> n / 3600; "min" -> n / 60; "h" -> n; "d" -> n * 24; "w" -> n * 168; "mo" -> n * 720; else -> n * 8760 }
+    }
+
     // ---- Picking something to play before it is downloaded -----------------------------------------------------
 
     /** What to play: one address, or a picture and a sound to play together, and the headers the site wants. */

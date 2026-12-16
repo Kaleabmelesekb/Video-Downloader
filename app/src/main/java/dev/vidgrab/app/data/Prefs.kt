@@ -43,6 +43,10 @@ object Prefs {
     lateinit var fastDownloads: BoolPref
     /** 0 follow the phone, 1 light, 2 dark. */
     lateinit var theme: IntPref
+    /** SHA-256 of the PIN that opens the Private tab; empty until one is set. */
+    lateinit var privatePin: StringPref
+    /** The folder the person allowed for reading WhatsApp statuses (a content address), or empty. */
+    lateinit var waTree: StringPref
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("vidgrab", Context.MODE_PRIVATE)
@@ -56,6 +60,8 @@ object Prefs {
         homeVisited = BoolPref(sp, "home_visited", false)
         fastDownloads = BoolPref(sp, "fast", true)
         theme = IntPref(sp, "theme", 0)
+        privatePin = StringPref(sp, "private_pin", "")
+        waTree = StringPref(sp, "wa_tree", "")
     }
 }
 

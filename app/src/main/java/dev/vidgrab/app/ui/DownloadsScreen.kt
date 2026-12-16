@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -57,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import dev.vidgrab.app.data.Downloads
 import dev.vidgrab.app.data.Kind
+import dev.vidgrab.app.data.Prefs
 import dev.vidgrab.app.data.Saver
 import dev.vidgrab.app.data.Status
 import dev.vidgrab.app.data.Task
@@ -66,7 +68,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val tabNames = listOf("Downloads", "Videos", "Music")
+private val tabNames = listOf("Downloads", "Videos", "Music", "Private")
 private val sortNames = listOf("Newest first", "Oldest first", "Largest first")
 
 @Composable
@@ -76,10 +78,17 @@ fun DownloadsScreen(vm: AppVm) {
     var sort by remember { mutableIntStateOf(0) }
     var topMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
+    var unlocked by remember { mutableStateOf(false) }
     // Anything not finished stays in the first tab, with its progress.
-    val active = if (tab == 0) all.filter { it.status != Status.Done } else emptyList()
+    val active = if (tab == 0) all.filter { it.status != Status.Done && !it.hidden } else emptyList()
+    val gate = tab == 3 && !unlocked
     val done = all.filter {
-        it.status == Status.Done && (tab == 0 || (tab == 1 && it.choice.kind == Kind.Video) || (tab == 2 && it.choice.kind == Kind.Audio))
+        it.status == Status.Done && when (tab) {
+            0 -> !it.hidden
+            1 -> !it.hidden && it.choice.kind == Kind.Video
+            2 -> !it.hidden && it.choice.kind == Kind.Audio
+            else -> it.hidden && unlocked
+        }
     }.let { l ->
         when (sort) {
             1 -> l.sortedBy { it.createdAt }
@@ -114,7 +123,7 @@ fun DownloadsScreen(vm: AppVm) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!gate) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "Downloaded ${done.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
@@ -130,10 +139,12 @@ fun DownloadsScreen(vm: AppVm) {
                 }
             }
         }
-        if (active.isEmpty() && done.isEmpty()) {
+        if (gate) {
+            PrivateGate(onUnlocked = { unlocked = true })
+        } else if (active.isEmpty() && done.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    when (tab) { 0 -> "Nothing here yet.\nFind something on the Home tab."; 1 -> "Downloaded videos appear here."; else -> "Downloaded music appears here." },
+                    when (tab) { 0 -> "Nothing here yet.\nFind something on the Home tab."; 1 -> "Downloaded videos appear here."; 2 -> "Downloaded music appears here."; else -> "Files you hide from the other tabs appear here.\nUse a file's ⋮ menu and choose Hide." },
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
                 )
             }
@@ -144,7 +155,7 @@ fun DownloadsScreen(vm: AppVm) {
                     items(active, key = { it.id }) { t -> ActiveRow(t, onRemove = { confirmDelete = t }) }
                 }
                 items(done, key = { it.id }) { t ->
-                    DoneRow(t, onOpen = { play(ctx, t, vm, done) }, onOpenWith = { open(ctx, t, vm) }, onShare = { share(ctx, t) }, onDelete = { confirmDelete = t })
+                    DoneRow(t, onOpen = { play(ctx, t, vm, done) }, onOpenWith = { open(ctx, t, vm) }, onShare = { share(ctx, t) }, onDelete = { confirmDelete = t }, onHide = { Downloads.setHidden(t.id, tab != 3) }, hiddenTab = tab == 3)
                 }
             }
         }
@@ -231,10 +242,16 @@ private fun Thumb(t: Task, modifier: Modifier, badges: Boolean = false) {
         if (t.thumbnail != null) AsyncImage(t.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(if (t.choice.kind == Kind.Audio) Icons.Rounded.Audiotrack else Icons.Rounded.Movie, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         if (badges) {
-            if (t.quality.isNotEmpty()) Text(
-                t.quality, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Black,
-                modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).background(Color(0xFFFFC928), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
-            )
+            Row(Modifier.align(Alignment.BottomStart).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (t.quality.isNotEmpty()) Text(
+                    t.quality, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Black,
+                    modifier = Modifier.background(Color(0xFFFFC928), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+                if (t.cc) Text(
+                    "CC", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                    modifier = Modifier.background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
             val d = formatDuration(t.durationSec)
             if (d.isNotEmpty()) Text(
                 d, fontSize = 11.sp, color = Color.White,
@@ -296,7 +313,7 @@ private fun ActiveRow(t: Task, onRemove: () -> Unit) {
 
 /** A finished file: picture, title, then size, kind and date. */
 @Composable
-private fun DoneRow(t: Task, onOpen: () -> Unit, onOpenWith: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+private fun DoneRow(t: Task, onOpen: () -> Unit, onOpenWith: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onHide: () -> Unit, hiddenTab: Boolean) {
     var menu by remember { mutableStateOf(false) }
     val kind = (t.outName?.substringAfterLast('.', "") ?: "").uppercase().ifEmpty { t.choice.label }
     val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(t.createdAt))
@@ -316,8 +333,51 @@ private fun DoneRow(t: Task, onOpen: () -> Unit, onOpenWith: () -> Unit, onShare
                 DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onOpen() })
                 DropdownMenuItem(text = { Text("Open with…") }, onClick = { menu = false; onOpenWith() })
                 DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; onShare() })
+                DropdownMenuItem(text = { Text(if (hiddenTab) "Unhide" else "Hide (Private)") }, onClick = { menu = false; onHide() })
                 DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onDelete() })
             }
         }
+    }
+}
+
+private fun sha(text: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
+/** Asks for a 4-digit PIN: sets one the first time, then checks it each time the Private tab is opened. */
+@Composable
+private fun PrivateGate(onUnlocked: () -> Unit) {
+    val hasPin = Prefs.privatePin.v.isNotEmpty()
+    var first by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(Icons.Rounded.Lock, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(
+            when { !hasPin && first.isEmpty() -> "Choose a 4-digit PIN"; !hasPin -> "Type it again to confirm"; else -> "Enter your PIN" },
+            Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+        )
+        androidx.compose.material3.OutlinedTextField(
+            value = pin,
+            onValueChange = { v ->
+                pin = v.filter { it.isDigit() }.take(4)
+                if (pin.length == 4) {
+                    when {
+                        hasPin -> if (sha(pin) == Prefs.privatePin.v) onUnlocked() else { note = "Wrong PIN"; pin = "" }
+                        first.isEmpty() -> { first = pin; pin = ""; note = "" }
+                        first == pin -> { Prefs.privatePin.v = sha(pin); onUnlocked() }
+                        else -> { first = ""; pin = ""; note = "The two PINs were different. Start again." }
+                    }
+                }
+            },
+            singleLine = true, modifier = Modifier.padding(top = 16.dp).width(160.dp),
+            textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center, letterSpacing = 8.sp),
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+        )
+        if (note.isNotEmpty()) Text(note, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "Hidden files are kept out of the other tabs. They are still in your Movies and Music folders, so a gallery app can show them.",
+            Modifier.padding(top = 20.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+        )
     }
 }

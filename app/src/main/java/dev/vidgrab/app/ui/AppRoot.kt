@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Person
@@ -50,13 +52,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.vidgrab.app.data.Downloads
 
-private class TabDef(val label: String, val on: ImageVector, val off: ImageVector)
+private class TabDef(val label: String, val on: ImageVector, val off: ImageVector, val index: Int)
 
 private val tabs = listOf(
-    TabDef("Home", Icons.Rounded.Home, Icons.Outlined.Home),
-    TabDef("Browser", Icons.Rounded.Language, Icons.Outlined.Language),
-    TabDef("My Files", Icons.Rounded.Folder, Icons.Outlined.Folder),
-    TabDef("Me", Icons.Rounded.Person, Icons.Outlined.Person),
+    TabDef("Home", Icons.Rounded.Home, Icons.Outlined.Home, 0),
+    TabDef("Shorts", Icons.Rounded.PlayCircle, Icons.Outlined.PlayCircle, 4),
+    TabDef("My Files", Icons.Rounded.Folder, Icons.Outlined.Folder, 2),
+    TabDef("Me", Icons.Rounded.Person, Icons.Outlined.Person, 3),
 )
 
 @Composable
@@ -106,8 +108,8 @@ fun AppRoot(vm: AppVm, web: WebView) {
             if (wide) NavigationRail(Modifier.fillMaxHeight()) {
                 tabs.forEachIndexed { i, t ->
                     NavigationRailItem(
-                        selected = vm.tab == i, onClick = { vm.tab = i },
-                        icon = { TabIcon(t, vm.tab == i, if (i == 2) activeCount else 0) },
+                        selected = vm.tab == t.index, onClick = { vm.tab = t.index },
+                        icon = { TabIcon(t, vm.tab == t.index, if (t.index == 2) activeCount else 0) },
                         label = { Text(t.label) },
                     )
                 }
@@ -121,6 +123,7 @@ fun AppRoot(vm: AppVm, web: WebView) {
                     }
                     1 -> BrowserScreen(vm, web)
                     2 -> DownloadsScreen(vm)
+                    4 -> ShortsScreen(vm)
                     else -> MeScreen(vm)
                 }
             }
@@ -145,12 +148,12 @@ private fun FloatingNav(selected: Int, activeCount: Int, onPick: (Int) -> Unit) 
         Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 10.dp, tonalElevation = 2.dp) {
             Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEachIndexed { i, t ->
-                    val on = selected == i
+                    val on = selected == t.index
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).clickable { onPick(i) }.padding(vertical = 4.dp),
+                        Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).clickable { onPick(t.index) }.padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        TabIcon(t, on, if (i == 2) activeCount else 0)
+                        TabIcon(t, on, if (t.index == 2) activeCount else 0)
                         Text(
                             t.label.uppercase(), fontSize = 10.sp, maxLines = 1,
                             color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

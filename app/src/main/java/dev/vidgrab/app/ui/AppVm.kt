@@ -286,6 +286,26 @@ class AppVm : ViewModel() {
         }
     }
 
+    private val preparing = HashSet<String>()
+
+    /** Gets the address to play for [e] ready without opening a page for it (used by Shorts, a video ahead). */
+    fun prepareStream(e: Entry) {
+        if (streams[e.url] != null || !preparing.add(e.url)) return
+        viewModelScope.launch {
+            try {
+                Engine.analyze(e.url)
+                val spec = Engine.previewStream(e.url)
+                streams[e.url] = if (spec != null) StreamState(spec = spec) else StreamState(error = "A preview isn't available for this one.")
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                streams[e.url] = StreamState(error = t.message ?: "A preview isn't available for this one.")
+            } finally {
+                preparing.remove(e.url)
+            }
+        }
+    }
+
     /** The preview was refused while playing: ask other YouTube clients for another address. */
     fun retryPreview(e: Entry) {
         streams.remove(e.url)
@@ -299,6 +319,75 @@ class AppVm : ViewModel() {
         if (detailStack.isNotEmpty()) detailStack.removeAt(detailStack.lastIndex)
     }
 
+
+    // ---- Comments, likes, following, Shorts -----------------------------------------------------------------------
+
+    val comments = mutableStateMapOf<String, CommentsState>()
+
+    fun loadComments(e: Entry) {
+        val id = Parse.youtubeId(e.url) ?: return
+        if (comments[e.url] != null) return
+        comments[e.url] = CommentsState(loading = true)
+        viewModelScope.launch {
+            comments[e.url] = try {
+                val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.vidgrab.app.engine.Innertube.comments(id) }
+                if (list.isEmpty()) CommentsState(error = "No comments to show.") else CommentsState(items = list)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+                CommentsState(error = "Couldn't load comments.")
+            }
+        }
+    }
+
+    fun like(e: Entry) {
+        val now = dev.vidgrab.app.data.Likes.toggle(e.url)
+        if (now) History.record("like", title = e.title, uploader = e.uploader, url = e.url, thumb = e.thumbnail.orEmpty())
+    }
+
+    fun follow(e: Entry) {
+        val now = dev.vidgrab.app.data.Subs.toggle(e.uploader, e.avatar)
+        message = if (now) "Following ${e.uploader}" else "Unfollowed ${e.uploader}"
+        if (now) subFeed = FeedState()
+    }
+
+    /** The newest videos of the channels followed. */
+    var subFeed by mutableStateOf(FeedState())
+
+    fun loadSubFeed(force: Boolean = false) {
+        val subs = dev.vidgrab.app.data.Subs.items.value
+        if (subs.isEmpty()) { subFeed = FeedState(); return }
+        if (subFeed.loading || (subFeed.items.isNotEmpty() && !force)) return
+        subFeed = subFeed.copy(loading = true, error = null)
+        viewModelScope.launch {
+            val lists = subs.take(10).map { sub ->
+                async {
+                    try { Engine.search(sub.name, 8, "CAI=").filter { it.uploader.equals(sub.name, true) } } catch (c: CancellationException) { throw c } catch (_: Throwable) { emptyList() }
+                }
+            }.awaitAll()
+            val items = lists.flatten().distinctBy { it.url }.sortedBy { Parse.ageHours(it.published) }
+            subFeed = if (items.isEmpty()) FeedState(error = "Nothing new from these channels right now.") else FeedState(items = items)
+        }
+    }
+
+    /** Short videos for the Shorts tab, from what the person watches (or what is popular). */
+    var shorts by mutableStateOf(FeedState())
+
+    fun loadShorts(force: Boolean = false) {
+        if (shorts.loading || (shorts.items.isNotEmpty() && !force)) return
+        shorts = shorts.copy(loading = true, error = null)
+        viewModelScope.launch {
+            val events = History.events()
+            val base = Reco.queries(events, 3)
+            val queries = (base.map { "$it shorts" } + listOf("trending shorts", "funny shorts", "music shorts", "viral shorts")).distinct().take(5)
+            val lists = queries.map { q ->
+                async { try { Engine.search(q, 20, "EgIYAQ==").filter { it.durationSec in 1..75 } } catch (c: CancellationException) { throw c } catch (_: Throwable) { emptyList() } }
+            }.awaitAll()
+            val items = Reco.mix(lists, limit = 50)
+            shorts = if (items.isEmpty()) FeedState(error = "Couldn't load Shorts. Check your connection.") else FeedState(items = items)
+        }
+    }
+
     /** Downloads straight from a card, without opening it: the usual quality, no questions. */
     fun quickDownload(e: Entry, audio: Boolean = false) {
         val choice = if (audio) Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 192) else Choice(Kind.Video, height = Prefs.defaultHeight.v)
@@ -307,6 +396,8 @@ class AppVm : ViewModel() {
         message = "Downloading · ${choice.label}"
     }
 }
+
+data class CommentsState(val items: List<dev.vidgrab.app.data.Comment> = emptyList(), val loading: Boolean = false, val error: String? = null)
 
 /** What to play for one video, or why it cannot be played. */
 data class StreamState(val spec: Parse.StreamSpec? = null, val error: String? = null, val retried: Boolean = false)

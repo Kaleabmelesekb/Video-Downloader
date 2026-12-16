@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -43,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +66,7 @@ import dev.vidgrab.app.data.History
 import dev.vidgrab.app.data.Prefs
 import dev.vidgrab.app.data.Saved
 import dev.vidgrab.app.data.Status
+import dev.vidgrab.app.data.Subs
 import java.io.File
 
 /** The "Me" page: theme, shortcuts to what you kept, tidy-up tools and the settings. */
@@ -76,6 +80,8 @@ fun MeScreen(vm: AppVm) {
             EntryList(saved, "Tap the + on a video to keep it here.", vm)
         }
         "about" -> SubPage("Help", vm) { AboutPage() }
+        "subs" -> SubPage("Subscription", vm) { SubsPage(vm) }
+        "whatsapp" -> SubPage("WhatsApp status", vm) { WhatsAppScreen(vm) }
         else -> MeHome(vm)
     }
 }
@@ -112,6 +118,40 @@ private fun EntryList(items: List<dev.vidgrab.app.data.Entry>, empty: String, vm
 }
 
 @Composable
+private fun SubsPage(vm: AppVm) {
+    val subs by Subs.items.collectAsStateWithLifecycle()
+    LaunchedEffect(subs.size) { vm.loadSubFeed() }
+    if (subs.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text("Press Follow on a video's page to see that channel's newest videos here.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+        return
+    }
+    val feed = vm.subFeed
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        item {
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(subs, key = { it.name }) { sub ->
+                    Row(
+                        Modifier.clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                            .clickable { vm.meSub = null; vm.tab = 0; vm.search(sub.name) }.padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(dev.vidgrab.app.data.Entry("", "", null, 0, uploader = sub.name, avatar = sub.avatar), 32)
+                        Text(sub.name, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
+                }
+            }
+        }
+        if (feed.loading) item { androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp)) }
+        if (feed.error != null && feed.items.isEmpty()) item { Text(feed.error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(feed.items, key = { it.url }) { e ->
+            EntryCard(e, onOpen = { vm.meSub = null; vm.tab = 0; vm.openDetail(e) }, onDownload = { vm.analyze(e.url, e) }, onMp3 = { vm.analyze(e.url, e, audio = true) })
+        }
+    }
+}
+
+@Composable
 private fun AboutPage() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(
@@ -136,13 +176,15 @@ private fun MeHome(vm: AppVm) {
     val top = listOf(
         Tile(Icons.Rounded.Folder, "My Files") { vm.tab = 2 },
         Tile(Icons.Rounded.History, "History") { vm.meSub = "history" },
+        Tile(Icons.Rounded.Subscriptions, "Subscription") { vm.meSub = "subs" },
         Tile(Icons.Rounded.Bookmark, "Playlist") { vm.meSub = "playlist" },
-        Tile(Icons.Rounded.Language, "Browser") { vm.tab = 1 },
     )
     val grid = listOf(
         Tile(Icons.Rounded.Share, "Share") {
             ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Vidgrab: save videos and music to watch offline."), "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },
+        Tile(Icons.Rounded.Language, "Browser") { vm.tab = 1 },
+        Tile(Icons.Rounded.Chat, "WhatsApp") { vm.meSub = "whatsapp" },
         Tile(Icons.Rounded.SystemUpdate, "Update") { vm.meSub = "settings" },
         Tile(Icons.Rounded.Settings, "Settings") { vm.meSub = "settings" },
         Tile(Icons.Rounded.CleaningServices, "Junk clean") { freed = junkClean(ctx) },
@@ -174,10 +216,10 @@ private fun MeHome(vm: AppVm) {
         TileGrid(top, 4)
         Spacer(Modifier.height(16.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 10.dp)) {
-            grid.chunked(3).forEach { row ->
+            grid.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     row.forEach { t -> Box(Modifier.weight(1f)) { TileView(t) } }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

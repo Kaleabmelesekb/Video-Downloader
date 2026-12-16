@@ -58,11 +58,15 @@ object Downloads {
         persist(force)
     }
 
+    /** Moves a finished file into the Private tab, or back out of it. */
+    fun setHidden(id: String, hidden: Boolean) = change(id) { it.copy(hidden = hidden) }
+
     fun get(id: String): Task? = _tasks.value.firstOrNull { it.id == id }
 
     /** Adds one download to the queue. */
     fun enqueue(url: String, title: String, thumbnail: String?, site: String, choice: Choice, durationSec: Int = 0, quality: String = ""): String {
-        val t = Task(UUID.randomUUID().toString(), url, title.ifBlank { url }, thumbnail, site, choice, durationSec = durationSec, quality = quality)
+        val cc = choice.kind == Kind.Video && Prefs.embedSubs.v && (Engine.rawJson(url)?.let { Parse.hasSubtitles(it) } ?: false)
+        val t = Task(UUID.randomUUID().toString(), url, title.ifBlank { url }, thumbnail, site, choice, durationSec = durationSec, quality = quality, cc = cc)
         _tasks.update { listOf(t) + it }
         persist()
         pump()
@@ -128,7 +132,7 @@ object Downloads {
     }
 
     fun clearFinished() {
-        _tasks.update { list -> list.filter { it.active } }
+        _tasks.update { list -> list.filter { it.active || it.hidden } }
         persist()
     }
 

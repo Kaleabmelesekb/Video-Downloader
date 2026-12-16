@@ -62,12 +62,13 @@ import dev.vidgrab.app.data.Downloads
 import dev.vidgrab.app.data.Feed
 import dev.vidgrab.app.data.Prefs
 
-private class Site(val name: String, val url: String, val color: Color, val glyph: String)
+private class Site(val name: String, val url: String, val color: Color, val glyph: String, val page: String? = null)
 
 private val sites = listOf(
     Site("YouTube", "https://m.youtube.com", Color(0xFFE62117), "▶"),
     Site("Facebook", "https://m.facebook.com", Color(0xFF1877F2), "f"),
     Site("Instagram", "https://www.instagram.com", Color(0xFFC13584), "◎"),
+    Site("WhatsApp", "", Color(0xFF25D366), "✆", page = "whatsapp"),
     Site("TikTok", "https://www.tiktok.com", Color(0xFF111111), "♪"),
 )
 
@@ -152,7 +153,7 @@ fun HomeScreen(vm: AppVm) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 sites.forEach { s ->
-                    Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { vm.openInBrowser(s.url) }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { if (s.page != null) { vm.meSub = s.page; vm.tab = 3 } else vm.openInBrowser(s.url) }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(s.color), contentAlignment = Alignment.Center) {
                             Text(s.glyph, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 24.sp)
                         }

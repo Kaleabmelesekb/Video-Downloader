@@ -12,6 +12,9 @@ data class Entry(
     val avatar: String? = null, val published: String = "",
 )
 
+/** One comment under a video. */
+data class Comment(val author: String, val text: String, val time: String, val likes: String, val avatar: String?)
+
 /** What a link turned out to be: one video or sound, or a playlist of them. */
 data class MediaInfo(
     val url: String,
@@ -70,6 +73,10 @@ data class Task(
     val durationSec: Int = 0,
     /** What the picture quality badge says, such as "1080P HD". */
     val quality: String = "",
+    /** Kept out of the normal lists, shown only in the Private tab after the PIN. */
+    val hidden: Boolean = false,
+    /** The video has subtitles inside it (the "CC" badge). */
+    val cc: Boolean = false,
 ) {
     val active: Boolean get() = status == Status.Queued || status == Status.Running || status == Status.Paused
 }

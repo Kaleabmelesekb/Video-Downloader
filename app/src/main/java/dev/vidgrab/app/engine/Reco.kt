@@ -17,7 +17,7 @@ object Reco {
         "her", "out", "now", "one", "can", "get", "has", "have", "will", "just", "about", "more", "most", "into", "over",
     )
 
-    private fun weight(kind: String) = when (kind) { "download" -> 3.0; "search" -> 2.0; else -> 1.0 }
+    private fun weight(kind: String) = when (kind) { "download" -> 3.0; "like" -> 2.5; "search" -> 2.0; else -> 1.0 }
 
     /** Newer events count a little more than older ones. [events] is oldest first. */
     private fun scored(events: List<Event>): List<Pair<Event, Double>> =

@@ -248,4 +248,29 @@ class ParseTest {
         assertEquals("480P", dev.vidgrab.app.data.Downloads.qualityFor(Choice(Kind.Video, 480), 0))
         assertEquals("192K", dev.vidgrab.app.data.Downloads.qualityFor(Choice(Kind.Audio, audioFormat = "mp3", audioKbps = 192), 0))
     }
+
+    @Test
+    fun findsCommentsInBothShapes() {
+        val next = """{"engagementPanels":[{"engagementPanelSectionListRenderer":{"targetId":"engagement-panel-comments-section","content":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"TOKEN1"}}}}]}}]}}}}]}"""
+        assertEquals("TOKEN1", Parse.commentToken(next))
+        val modern = """{"frameworkUpdates":{"entityBatchUpdate":{"mutations":[{"payload":{"commentEntityPayload":{"properties":{"content":{"content":"Nice one"},"publishedTime":"2 days ago"},"author":{"displayName":"@ann","avatarThumbnailUrl":"https://i/a.jpg"},"toolbar":{"likeCountNotliked":"12"}}}}]}}}"""
+        val a = Parse.comments(modern)
+        assertEquals(1, a.size)
+        assertEquals("Nice one", a[0].text)
+        assertEquals("@ann", a[0].author)
+        assertEquals("12", a[0].likes)
+        val old = """{"x":[{"commentThreadRenderer":{"comment":{"commentRenderer":{"contentText":{"runs":[{"text":"Hello "},{"text":"there"}]},"authorText":{"simpleText":"Bob"},"publishedTimeText":{"runs":[{"text":"1 year ago"}]},"voteCount":{"simpleText":"3"}}}}}]}"""
+        assertEquals("Hello there", Parse.comments(old)[0].text)
+        assertTrue(Parse.comments("not json").isEmpty())
+    }
+
+    @Test
+    fun ordersByAgeAndReadsSubtitleFlag() {
+        assertTrue(Parse.ageHours("3d ago") < Parse.ageHours("1mo ago"))
+        assertTrue(Parse.ageHours("5h ago") < Parse.ageHours("2d ago"))
+        assertTrue(Parse.ageHours("10min ago") < Parse.ageHours("1h ago"))
+        assertTrue(Parse.hasSubtitles("""{"subtitles":{"en":[{"ext":"vtt"}]}}"""))
+        assertFalse(Parse.hasSubtitles("""{"subtitles":{}}"""))
+        assertEquals(1500L, Parse.likeCount("""{"like_count":1500}"""))
+    }
 }

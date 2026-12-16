@@ -49,4 +49,33 @@ object Innertube {
             c.disconnect()
         }
     }
+
+    private fun post(path: String, body: JSONObject): String {
+        val client = JSONObject().put("clientName", "WEB").put("clientVersion", "2.20251201.01.00").put("hl", "en").put("gl", "US")
+        body.put("context", JSONObject().put("client", client))
+        val c = URL("https://www.youtube.com/youtubei/v1/$path?prettyPrint=false").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 8000
+            c.readTimeout = 12000
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36")
+            c.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+            c.setRequestProperty("X-YouTube-Client-Name", "1")
+            c.setRequestProperty("X-YouTube-Client-Version", "2.20251201.01.00")
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** The first page of comments under a YouTube video. Empty when comments are off or YouTube answers differently than expected. */
+    fun comments(videoId: String): List<dev.vidgrab.app.data.Comment> {
+        val page = post("next", JSONObject().put("videoId", videoId))
+        val token = Parse.commentToken(page) ?: return emptyList()
+        return Parse.comments(post("next", JSONObject().put("continuation", token)))
+    }
 }

@@ -772,17 +772,17 @@ class VideoActivity : ComponentActivity() {
 
         /** Plays a file on the phone (a finished download) under its own title. */
         fun startFile(context: Context, uri: Uri, title: String) {
-            val i = Intent(context, VideoActivity::class.java).setData(uri).putExtra(EXTRA_TITLE, title)
+            val i = Intent(context, VideoActivity::class.java).setData(uri).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_POPUP, popup)
             if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(i)
         }
 
         /** Previews a link before it is downloaded: one address, or a picture and a sound played together. */
-        fun startStream(context: Context, url: String, audioUrl: String?, title: String, headers: Map<String, String>) {
+        fun startStream(context: Context, url: String, audioUrl: String?, title: String, headers: Map<String, String>, popup: Boolean = false) {
             dev.vidgrab.app.ui.StreamHeaders.headers = headers
             val uri = if (audioUrl == null) Uri.parse(url)
             else Uri.parse("vgmerge://stream?v=" + Uri.encode(url) + "&a=" + Uri.encode(audioUrl))
-            val i = Intent(context, VideoActivity::class.java).setData(uri).putExtra(EXTRA_TITLE, title)
+            val i = Intent(context, VideoActivity::class.java).setData(uri).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_POPUP, popup)
             if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(i)
         }
